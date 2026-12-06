@@ -197,3 +197,23 @@ describe("pickNames", () => {
     expect(new Set(picked.map((n) => n.split(" ")[1])).size).toBe(picked.length);
   });
 });
+
+describe("pickNames stock", () => {
+  it("by default only the available names are stock (used names stay out)", async () => {
+    const { d } = deps([...S.map((n) => nm(n, { status: "used" })), nm("Sana")], judgeWith());
+    const r = await pickNames(d, item, null);
+    expect(r.kind).toBe("hold");
+    expect(d.judge).toHaveBeenCalledTimes(1);
+    expect((d.judge as ReturnType<typeof judgeWith>).mock.calls[0][0].names.map((n) => n.name)).toEqual(["Sana"]);
+  });
+  it("a custom isStock decides which saved names are stock", async () => {
+    const { d } = deps(S.map((n) => nm(n, { status: "used" })), judgeWith());
+    const r = await pickNames({ ...d, isStock: (n) => n.status === "used" }, item, null);
+    expect(r.kind).toBe("ok");
+  });
+  it("a one-name list needs one good name, not eight", async () => {
+    const { d } = deps([nm("Sabina"), nm("Selah")], judgeWith());
+    const r = await pickNames(d, { ...item, name_count: 1 }, null);
+    expect(r.kind === "ok" && r.nameIds).toHaveLength(1);
+  });
+});

@@ -8490,3 +8490,29 @@ Write the caption and suggest the theme hashtags.",
   "template|girl|series": "A to Z baby girl names, Part 1 (A to M). Here are some beautiful names you can give to your baby girl. 🥰",
 }
 `;
+
+exports[`unique-names golden outputs (niche pack must keep these byte-for-byte) > reel texts 1`] = `
+{
+  "followLines": [
+    "Follow for more baby names.",
+    "Follow for more unique baby names.",
+    "Follow us for a new set of names every day.",
+    "Want more baby names? Follow us.",
+    "Follow for more names you will not hear everywhere.",
+    "Follow and save your favorite names.",
+  ],
+  "hooks": [
+    {
+      "letter": "Unique baby boy names that start with S",
+      "none": "Unique baby boy names",
+      "theme": "Baby boy names: Nature",
+    },
+    {
+      "letter": "Unique baby girl names that start with S",
+      "none": "Unique baby girl names",
+      "theme": "Baby girl names: Nature",
+    },
+  ],
+  "nameLine": "Sienna. It means orange-red.",
+}
+`;

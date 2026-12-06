@@ -237,10 +237,24 @@ export interface PackShop {
   };
 }
 
+/**
+ * Name Reels (9:16 slideshow reels, migration 026): the wording the reel says and shows. Plain data; the spoken lines are
+ * made with ElevenLabs by the PC worker.
+ */
+export interface PackReels {
+  /** The hook slide's title (shown and spoken): "Unique baby girl names that start with S" / "Baby boy names: Nature". */
+  hookTitle(p: { gender: Gender; letter?: string | null; nameTheme?: string | null }): string;
+  /** A name slide's spoken line: "Sienna. It means orange-red." */
+  nameLine(name: string, meaning: string): string;
+  /** Short closing lines ("Follow for more baby names."); one is picked per reel. */
+  followLines: readonly string[];
+}
+
 export interface NichePack extends PackShared {
   cards: PackCards;
   captions: PackCaptions;
   suggest: PackSuggest;
   pdf: PackPdf;
   shop: PackShop;
+  reels: PackReels;
 }

@@ -41,9 +41,9 @@ describe("NICHE selects the pack", () => {
       const full = packById(id);
       const shared = sharedPack();
       expect(full.id).toBe(id);
-      const { cards: _c, captions: _p, suggest: _s, pdf: _d, shop: _h, ...clientPart } = full;
+      const { cards: _c, captions: _p, suggest: _s, pdf: _d, shop: _h, reels: _r, ...clientPart } = full;
       expect(clientPart).toEqual(shared);
-      expect([_c, _p, _s, _d, _h].every(Boolean)).toBe(true);
+      expect([_c, _p, _s, _d, _h, _r].every(Boolean)).toBe(true);
     }
   });
 });

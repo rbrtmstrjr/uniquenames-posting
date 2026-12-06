@@ -6,7 +6,7 @@ import type { AutopilotItemRow, AutopilotRunRow, AutopilotRunStatus, CardRow, Fa
 import { workerHealth, type WorkerHealth } from "@/lib/status/worker-health";
 
 /** `autopilot_note`: why Autopilot once skipped it; on an available name it means the owner brought it back. */
-export type RepoName = Pick<NameRow, "id" | "name" | "meaning" | "gender" | "style" | "status" | "autopilot_note">;
+export type RepoName = Pick<NameRow, "id" | "name" | "meaning" | "gender" | "style" | "status" | "autopilot_note" | "name_reel_id">;
 export type RunProgress = Pick<AutopilotRunRow, "events" | "input_tokens" | "output_tokens">;
 export type TickPatch = Pick<AutopilotRunRow, "status" | "message" | "events" | "input_tokens" | "output_tokens"> & { finished_at?: string };
 

@@ -18,6 +18,7 @@ import { LETTER_SYSTEM, NAMES_SYSTEM, THEMES_SYSTEM, letterPrompt, namesPrompt, 
 import {
   HASHTAGS_ALWAYS_DEFAULT, HASHTAG_POOL_DEFAULT, legacyPool, pickPostTags, tagSettings,
 } from "@/lib/captions/hashtags";
+import { activePack } from "@/packs";
 import { CTA_MESSAGES_DEFAULT, ctaMessagesOf, pickCtaMessage } from "@/lib/cta/messages";
 
 /** A long output's fingerprint: still a byte-for-byte check, without a megabyte snapshot (readable copies are kept for one of each kind). */
@@ -156,6 +157,15 @@ describe("unique-names golden outputs (niche pack must keep these byte-for-byte)
       fromOld: tagSettings({ hashtags: "#parenting #uniquenames #fyp" }),
       post: GENDERS.map((gender) => pickPostTags({ always: defaults.always, themeTags: ["#autumnbaby", "#babynames"], pool: defaults.pool, gender, history })),
       postTemplate: GENDERS.map((gender) => pickPostTags({ always: defaults.always, themeTags: [], pool: defaults.pool, gender, history, poolCount: 2 })),
+    }).toMatchSnapshot();
+  });
+
+  it("reel texts", () => {
+    const r = activePack().reels;
+    expect({
+      hooks: GENDERS.map((gender) => ({ letter: r.hookTitle({ gender, letter: "S" }), theme: r.hookTitle({ gender, nameTheme: "Nature" }), none: r.hookTitle({ gender }) })),
+      nameLine: r.nameLine("Sienna", "orange-red."),
+      followLines: r.followLines,
     }).toMatchSnapshot();
   });
 

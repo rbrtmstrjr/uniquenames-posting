@@ -27,6 +27,9 @@ const suggest: NamesDeps["suggest"] = async (i) => {
   return { ok: true, names: keepUsNames(filterNameSuggestions(r.data, i.allNames, i.style).fresh, i.gender, { style: i.style }).kept.map((n) => ({ name: n.name, meaning: n.meaning })) };
 };
 
+/** The same AI name ideas for Name Reels. */
+export { suggest as autopilotSuggest };
+
 /** The engine's real dependencies, on the service-role client. */
 export function autopilotDeps(sb: SupabaseClient): EngineDeps {
   const repo = supabaseRepo(sb);
