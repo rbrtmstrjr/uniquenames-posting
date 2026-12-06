@@ -11,7 +11,8 @@ the website can show "PC ready / ComfyUI closed / PC offline" (offline = no hear
 Every request is a line in the project's logs (Free plan: 1 GB a month), so the worker keeps them few:
 - **One request per poll**: `claim_next_job(p_comfy_ok, p_music, p_requeue)` (migration `020_one_claim.sql`) answers
   `{kind: card, job}` or the Autopilot flag (restamps only while ComfyUI is closed). Since 2.11.0 the worker always
-  claims through `claim_next_job` (migration `025_remove_reels.sql` redefines it; it needs 022 first).
+  claims through `claim_next_job` (migration `025_remove_reels.sql` redefines it; it needs 022 first). Since 2.12.0 it also
+  hands out one Name Reel step when no card is waiting (migration `026_name_reels.sql`; see "Name Reels" below).
 - **Stuck claims** (`requeue_stuck_cards`) are recovered on one poll a minute (`p_requeue`),
   not on every poll.
 - **Idle poll**: every `POLL_SECONDS` (3 s) while there is work; after a minute without a job, every 15 s (a new job
@@ -38,6 +39,26 @@ Every request is a line in the project's logs (Free plan: 1 GB a month), so the 
   halos). Restamps reuse the stored photo, so it is never applied twice. About 0.3 s a square photo.
   Tune with `PHOTO_VIBRANCE` / `PHOTO_TEXTURE` (0-100, 0 = off) in `worker.env`, or per page in `pages/<id>.env`
   (wins over `worker.env`); the log says `photo look: vibrance +20, texture +15` at start.
+
+## Name Reels (2.12.0)
+
+The worker also makes Name Reels (the Reels page). Each reel is made one step at a time: the voice (ElevenLabs), the photos
+and the music (ComfyUI, ACE-Step 1.5), then the video (ffmpeg). The finished MP4 is uploaded to the private `name-reels`
+bucket and also kept in `OneDrive\Pictures\Unique Names\Reels\`.
+- **Key**: `ELEVENLABS_API_KEY` in `worker.env` (a pages file can set its own). Never printed, never in the website. Empty
+  means a voice step stops with "ElevenLabs key missing".
+- **Files**: `name_reels.py` (the steps), `reel_voice.py`, `reel_music.py`, `reel_video.py`, `reel_mix.py`. Music needs these
+  ComfyUI files: `acestep_v1.5_turbo.safetensors`, `qwen_0.6b_ace15.safetensors`, `qwen_1.7b_ace15.safetensors`,
+  `ace_1.5_vae.safetensors`.
+- **Claiming**: the same single poll, `claim_next_job` (migration `026_name_reels.sql` redefines it; it needs 025 first). It
+  hands out cards first, then one reel step. A reel never delays a card. `requeue_stuck_name_reels()` runs with
+  `requeue_stuck_cards()` on the once-a-minute poll. The request budget is unchanged: still one claim per poll.
+- **Cleanup** (at most once an hour): 2 days after a reel is posted (or after its scheduled time) its video, music, voice and
+  photos (except the hook photo) are removed from the bucket. The PC copy stays.
+- **Sample reel** (nothing is posted, the database is only read):
+  `python reel_look_test.py --env worker.env --voice <voice ID>` (also `--gender girl|boy`, `--letter S`, `--names 8`).
+  The MP4 lands in `Pictures\Unique Names\Reels`.
+- Tests: `python -m unittest -v` as before.
 
 ## Several pages (2.7.0)
 
