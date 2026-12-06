@@ -5,6 +5,7 @@ import { chunks, nameKey } from "@/lib/actions/helpers";
 import { filterInitialsCombos } from "@/lib/ai/suggest-filter";
 import { INITIALS_UNIQUE, STYLE_EXAMPLES, suggestForInitials } from "@/lib/ai/initials";
 import { activePack } from "@/packs";
+import { usGateOn } from "@/lib/names/us-list";
 import {
   comboOrigin, hasInitials, initialsAiWanted, initialsText, leastRecentlyUsed, pickInitialsNames,
   type InitialsCombo, type InitialsNamesPlan,
@@ -126,7 +127,7 @@ export async function planInitialsNames(sb: SB, i: {
   const known = [...stock.allNames, ...skip];
   // Names already shown are checked again (still new, still grounded in their part meanings).
   const keptAll = filterInitialsCombos((i.keep ?? []).map((c) => ({ name: c.name, meaning: c.meaning, gender: i.gender, part1_meaning: c.parts?.[0], part2_meaning: c.parts?.[1] })),
-    known, { initials: i.initials, want: i.want, unique: INITIALS_UNIQUE, knownParts: stock.knownParts }, i.gender);
+    known, { initials: i.initials, want: i.want, unique: INITIALS_UNIQUE, allowCommon: usGateOn(), knownParts: stock.knownParts }, i.gender);
   const kept = [...keptAll.fresh, ...keptAll.relaxed];
   let fresh: InitialsCombo[] = keptAll.fresh;
   // Common AI names (a unique page relaxed its rule for them) come only after the names used before.

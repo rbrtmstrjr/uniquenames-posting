@@ -138,7 +138,7 @@ export async function suggestForInitials(i: {
     const gate = usGateOn();
     // Unique Names: the US gate runs before the cap (want = every answer), so the over-ask absorbs its drops.
     const r = filterInitialsCombos(cands, [...i.allNames, ...(i.skip ?? [])],
-      { initials: i.initials, want: gate ? Math.max(i.want, cands.length) : i.want, unique: INITIALS_UNIQUE, knownParts: i.knownParts }, i.gender);
+      { initials: i.initials, want: gate ? Math.max(i.want, cands.length) : i.want, unique: INITIALS_UNIQUE, allowCommon: gate, knownParts: i.knownParts }, i.gender);
     if (!gate) return r;
     // Both words must be names US parents give (SSA list); the others count as invalid, the names past `want` as offInitials.
     const a = keepUsNames(r.fresh, i.gender, { style: "two-word" });

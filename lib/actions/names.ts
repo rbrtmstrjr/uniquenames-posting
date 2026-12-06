@@ -126,31 +126,37 @@ export async function setNameCategoryAction(id: string, category: MeaningCategor
 
 const NOT_US_PACK = "This check is for Unique Names.";
 
-/** Counts only: how many available or pending names are not US names, out of how many checked. Changes nothing. */
-export async function usCheckPreviewAction(): Promise<ActionResult<{ skip: number; checked: number }>> {
+/** Counts only: how many available or pending names are not US names (out of how many checked) and how many skipped ones can come back. Changes nothing. */
+export async function usCheckPreviewAction(): Promise<ActionResult<{ skip: number; restore: number; checked: number }>> {
   await requireOwner();
   if (!usGateOn()) return fail(NOT_US_PACK);
   try {
-    const { skip, checked } = usCleanupPlan(await readCheckableNames(await createClient()));
-    return { ok: true, skip: skip.length, checked };
+    const { skip, restore, checked } = usCleanupPlan(await readCheckableNames(await createClient()));
+    return { ok: true, skip: skip.length, restore: restore.length, checked };
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Could not read the names.");
   }
 }
 
-/** Skip every available or pending non-US name (note "Not a US name"). Re-reads and re-plans; only those rows change. */
-export async function usCheckApplyAction(): Promise<ActionResult<{ skipped: number }>> {
+/** Skip every available or pending non-US name (note "Not a US name") and bring back the skipped ones that pass now. Re-reads and re-plans; only those rows change. */
+export async function usCheckApplyAction(): Promise<ActionResult<{ skipped: number; restored: number }>> {
   await requireOwner();
   if (!usGateOn()) return fail(NOT_US_PACK);
   const sb = await createClient();
-  let skip: string[];
-  try { skip = usCleanupPlan(await readCheckableNames(sb)).skip; } catch (e) { return fail(e instanceof Error ? e.message : "Could not read the names."); }
+  let skip: string[], restore: string[];
+  try { ({ skip, restore } = usCleanupPlan(await readCheckableNames(sb))); } catch (e) { return fail(e instanceof Error ? e.message : "Could not read the names."); }
   let done = 0;
   for (const part of chunks(skip, 100)) { // 100 ids a request, like the other id lists (a long URL is refused)
     const { error } = await sb.from("names").update({ status: "skip", autopilot_note: US_NOTE }).in("id", part).in("status", CHECKABLE);
     if (error) { if (done) revalidatePath("/names"); return fail(done ? `${error.message} (${done} were skipped before this.)` : error.message); }
     done += part.length;
   }
-  if (done) { revalidatePath("/names"); revalidatePath("/"); }
-  return { ok: true, skipped: done };
+  let restored = 0;
+  for (const part of chunks(restore, 100)) {
+    const { error } = await sb.from("names").update({ status: "available", autopilot_note: null }).in("id", part).eq("status", "skip").eq("autopilot_note", US_NOTE);
+    if (error) { if (done || restored) revalidatePath("/names"); return fail(done || restored ? `${error.message} (${done} were skipped and ${restored} brought back before this.)` : error.message); }
+    restored += part.length;
+  }
+  if (done || restored) { revalidatePath("/names"); revalidatePath("/"); }
+  return { ok: true, skipped: done, restored };
 }

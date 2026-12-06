@@ -8,6 +8,18 @@ const { letterPrompt, LETTER_SYSTEM, letterCandidates } = await import("@/lib/ai
 
 const single = (letter: string, want: number) => ({ letter, want, style: "single" as const });
 
+describe("allowCommon", () => {
+  const olivia = [{ name: "Olivia", meaning: "the olive tree", gender: "girl" }];
+  it("keeps a very common name as a normal one", () => {
+    const r = filterLetterSuggestions(olivia, [], single("O", 3), "girl");
+    expect(r.fresh).toEqual([]);
+    expect(r.blocked).toBe(1);
+    const ok = filterLetterSuggestions(olivia, [], single("O", 3), "girl", { allowCommon: true });
+    expect(ok.fresh.map((n) => n.name)).toEqual(["Olivia"]);
+    expect(ok.blocked).toBe(0);
+  });
+});
+
 describe("filterLetterSuggestions", () => {
   it("keeps real, uncommon, new single names of the gender starting with the letter, with a 2-6 word kind meaning, at most `want`", () => {
     const r = filterLetterSuggestions([
@@ -99,7 +111,7 @@ describe("letterPrompt", () => {
     expect(two).toContain("The page has no two-word girl names starting with K yet.");
     expect(LETTER_SYSTEM).toMatch(/Never invent a name/);
     expect(LETTER_SYSTEM).toMatch(/attested/);
-    expect(LETTER_SYSTEM).toMatch(/top 100/);
+    expect(LETTER_SYSTEM).toMatch(/Common and modern/);
     expect(LETTER_SYSTEM).toMatch(/standard accepted etymological meaning/);
     expect(LETTER_SYSTEM).toMatch(/2 to 6 plain English words/);
     expect(LETTER_SYSTEM).toMatch(/"the fifth born"/);

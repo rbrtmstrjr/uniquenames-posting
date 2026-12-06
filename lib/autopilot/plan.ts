@@ -1,6 +1,7 @@
 // Autopilot's plan for one run (pure, spec 2026-11-20): which days, which letter or name theme each day, which gender
 // in the morning, the random times inside the windows and how many names each post gets.
-import type { Gender, PostRow } from "@/lib/db/types";
+import type { Gender, NameStyle, PostRow } from "@/lib/db/types";
+import { hashSeed, seededRandom } from "@/lib/planner/random";
 import { AZ_LETTERS } from "@/lib/series/az";
 import { SCHEDULE_MAX_MS, manilaLabel } from "@/lib/facebook/schedule";
 import { nameThemeLabel } from "./name-themes";
@@ -79,8 +80,13 @@ export function lastFacebook(posts: FbPost[]): { at: string | null; label: Label
   return { at, label };
 }
 
+/** A post's name style (owner, 2026-12-06): single names on 1 post in 4, two-word on the rest. Deterministic, no column. */
+export function styleFor(day: string, slot: "morning" | "afternoon"): NameStyle {
+  return seededRandom(hashSeed(`${day}|${slot}`))() < 0.25 ? "single" : "two-word";
+}
+
 export interface PlannedItem {
-  day: string; slot: "morning" | "afternoon"; gender: Gender; scheduledFor: string;
+  day: string; slot: "morning" | "afternoon"; gender: Gender; scheduledFor: string; style: NameStyle;
   letter: string | null; nameTheme: string | null; nameCount: number;
 }
 
@@ -107,7 +113,7 @@ export function planRun(i: {
     ];
     for (const s of slots) {
       out.push({
-        day, slot: s.slot, gender: s.gender, scheduledFor: manilaTime(day, pick(s.w.from, s.w.to, i.rng)).toISOString(),
+        day, slot: s.slot, gender: s.gender, style: styleFor(day, s.slot), scheduledFor: manilaTime(day, pick(s.w.from, s.w.to, i.rng)).toISOString(),
         letter: label.letter, nameTheme: label.nameTheme, nameCount: pick(lo, hi, i.rng),
       });
     }

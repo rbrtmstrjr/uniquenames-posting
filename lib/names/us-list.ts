@@ -15,7 +15,7 @@ export const US_LETTER_POOL_MIN = 16;
 export interface UsNamesData { years: number[]; girl: Record<string, number>; boy: Record<string, number> }
 
 export function makeUsList(d: UsNamesData) {
-  const inRange = new Map<string, number>(); // "girl|v" → names ranked 101..2000
+  const inRange = new Map<string, number>(); // "girl|v" → names ranked 1..2000
   for (const g of ["girl", "boy"] as const) {
     for (const [k, r] of Object.entries(d[g])) {
       if (r >= US_MIN_RANK && r <= US_MAX_RANK) inRange.set(`${g}|${k[0]}`, (inRange.get(`${g}|${k[0]}`) ?? 0) + 1);
@@ -32,11 +32,10 @@ export function makeUsList(d: UsNamesData) {
     const w = name.trim().split(/\s+/);
     if (w.length !== 2) return false;
     const a = rank(w[0], gender), b = rank(w[1], gender);
-    // The second word has no top-100 floor (spec: only the first name must not be in the top 100).
-    return a !== null && b !== null && a >= US_MIN_RANK && a <= US_WIDE_MAX_RANK && b <= US_WIDE_MAX_RANK;
+    return a !== null && b !== null && a <= US_WIDE_MAX_RANK && b <= US_WIDE_MAX_RANK;
   };
   /**
-   * How many names start with `letter` and rank 101 to 2,000 for this gender: never the widened range, whose spelling
+   * How many names start with `letter` and rank 1 to 2,000 for this gender: never the widened range, whose spelling
    * variants and rare names do not make posts (brief 2026-11-25: X was not skipped and Autopilot held every X post).
    */
   const usPool = (letter: string, gender: Gender): number => {
@@ -46,8 +45,8 @@ export function makeUsList(d: UsNamesData) {
     return n;
   };
   /**
-   * The names the AI picks from (brief 2026-11-25): with a letter, those starting with it ranked 101 up to its range;
-   * without, every name ranked 101 to 2,000. Less the library's names (`exclude`, by usKey), a random sample of at
+   * The names the AI picks from (brief 2026-11-25): with a letter, those starting with it ranked 1 up to its range;
+   * without, every name ranked 1 to 2,000. Less the library's names (`exclude`, by usKey), a random sample of at
    * most `limit` (150 with a letter, 300 without), display-cased ("zora" → "Zora").
    */
   const usCandidates = (gender: Gender, o: { letter?: string | null; exclude: Iterable<string>; limit?: number; rng?: () => number }): string[] => {
@@ -75,7 +74,7 @@ export const usCandidates = US_LIST.usCandidates;
 /** True on a pack that aims its names at the US, Canada, the UK and Australia (Unique Names). */
 export const usGateOn = () => activePack().suggest.usNames === true;
 
-/** Can Autopilot plan a post for this letter? Always with the gate off; else both genders need 16 names ranked 101-2,000. */
+/** Can Autopilot plan a post for this letter? Always with the gate off; else both genders need 16 names ranked 1-2,000. */
 export const usLetterOk = (letter: string): boolean =>
   !usGateOn() || (["girl", "boy"] as const).every((g) => US_LIST.usPool(letter, g) >= US_LETTER_POOL_MIN);
 

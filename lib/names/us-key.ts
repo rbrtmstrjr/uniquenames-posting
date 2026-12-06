@@ -1,8 +1,8 @@
-// The US list's lookup key, its skip note and its top-100 line (tiny and pure, no list data: shared by
-// lib/names/us-list.ts, scripts/import-us-names.ts and client code such as the names PDF plan and the Names table).
+// The US list's lookup key, its skip note and its lowest rank (tiny and pure, no list data: shared by
+// lib/names/us-list.ts, scripts/lib/us-names.ts and lib/pdf/plan.ts (the names PDF plan)).
 
-/** A US name ranks below the US top 100 (spec 2026-11-24): ranks 1 to 100 are too common for Unique Names. */
-export const US_MIN_RANK = 101;
+/** Common and modern names (spec 2026-12-06): every rank from 1 up is allowed, the top 100 included. */
+export const US_MIN_RANK = 1;
 /** The note on a name the US check skipped (names.autopilot_note). */
 export const US_NOTE = "Not a US name";
 

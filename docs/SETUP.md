@@ -154,7 +154,7 @@ The card dialog on a post has two tabs above the name ideas: **My names** (your 
 2. Push to GitHub so Vercel redeploys the website.
 
 ## Posts by initials (existing install)
-Followers ask for names with two initials, like **A** and **R** (Arjay Royce). **Today > Post type > Initials** makes a normal post (same 9–13 cards, theme, child age, fonts, caption, closing card) of two-word names whose first name starts with the first initial and whose middle name starts with the second. Unlike other posts it MAY reuse names used before, but new names always come first, in this order: (1) your unused two-word names with those initials, (2) new AI names (one Claude Sonnet call, plus at most one quick rewrite of stiff meanings: about $0.01–0.02 and 5–10 s a plan; Gemini when AI_PROVIDER is not claude), (3) names used on earlier posts, the least recently used first, and only then (4) new AI names that are very common (Unique Names keeps its names unique: a top-100 name for either part only when nothing better is left; rare letters Q, U, X, Y, Z are exempt). Never pending or skipped names. A post never uses the same first or middle name twice (nor two forms of it, like Helen and Helena).
+Followers ask for names with two initials, like **A** and **R** (Arjay Royce). **Today > Post type > Initials** makes a normal post (same 9–13 cards, theme, child age, fonts, caption, closing card) of two-word names whose first name starts with the first initial and whose middle name starts with the second. Unlike other posts it MAY reuse names used before, but new names always come first, in this order: (1) your unused two-word names with those initials, (2) new AI names (one Claude Sonnet call, plus at most one quick rewrite of stiff meanings: about $0.01–0.02 and 5–10 s a plan; Gemini when AI_PROVIDER is not claude), (3) names used on earlier posts, the least recently used first, and only then (4) new AI names that are very common (on a page of unique names, such as Unique Names, common names are allowed now, the top 100 included; on other pages a top-100 name for either part is used only when nothing better is left; rare letters Q, U, X, Y, Z are exempt). Never pending or skipped names. A post never uses the same first or middle name twice (nor two forms of it, like Helen and Helena).
 1. Supabase **SQL Editor**: paste and run `supabase/migrations/017_initials_posts.sql` (safe to run again; no worker restart needed). It stores the post's initials for its **A·R** label and adds the three functions that pick and reserve the names in one safe step. Before it runs, posts by initials are still made, from unused and new AI names only (no names used before), without the label.
 2. Push to GitHub so Vercel redeploys the website.
 3. **Today > Post type > Initials**: pick Boy or Girl, child age, theme, fonts and number of cards as usual, then tap the first name's letter and the middle name's letter (each tile shows how many unused names you have; green = enough for the post). A short preview shows where the names come from (like **3 unused · 7 new AI · 0 reused**) and lists them. **Shuffle** asks the AI for other new names; **Generate A·R post** makes it (it checks the names again at that moment, so a double press makes one post). If even the names used before run out, the preview says how many cards the post will have.
@@ -226,6 +226,9 @@ morning one between 8 and 10 AM and the afternoon one between 1 and 2 PM (random
 (hands, feet, faces, too much skin, split frames, look-alikes); bad cards are remade. Nothing is scheduled unchecked.
 Each post checks at most 60 saved names at a time (a random pick when there are more). A name Autopilot skipped shows
 why on the Names page (Skip); if you bring it back, Autopilot never skips it again.
+Posts are mostly two-word names (like "Sage Lily"); about 1 post in 4 uses single names, picked by the day and slot
+(the Autopilot page shows "Two-word" or "Single" for each post). When there are too few two-word names, Autopilot
+tries single names for that post before holding it.
 Spec: `docs/superpowers/specs/2026-11-20-autopilot-design.md`.
 
 1. Facebook posting must already work (the section above).
@@ -272,19 +275,19 @@ Do these in this order:
    names.
 
 ## US names (2026-11-24)
-No new keys. Names now aim at the US, Canada, the UK and Australia (US rank 101 to 2,000, 5,000 for letters with few
-names). AI suggestions and Autopilot use only those names. Two-word names: both words must be on the US list (the first
-name not in the top 100).
+No new keys. Names now aim at the US, Canada, the UK and Australia (common and modern names: the US top 2,000 including the top 100, 5,000 for letters with few
+names). AI suggestions and Autopilot use only those names. Two-word names: both words must be on the US list (the top 100 is fine).
 1. Run `supabase/migrations/024_us_names_shop.sql` in the Supabase SQL Editor after this update (safe to run twice).
    It keeps the skipped names in the shop count. Until then the shop count is just lower.
 2. Open the Names page and press **Check names against the US list** once. Autopilot keeps using library names until
    you do.
-3. It says how many available and pending names are not US names ("N names aren't US names (M checked). Skip them?").
-   Pending names are checked too. Press **Skip them** to go ahead, or **Cancel** to change nothing.
+3. It says how many available and pending names are not US names and how many skipped "Not a US name" names pass now
+   ("N names aren't US names. M skipped names can come back. (K checked) Apply?"). Pending names are checked too.
+   Press **Apply** to skip the first and bring back the second, or **Cancel** to change nothing.
 4. Skipped names show "Not a US name" on the Skip filter. Press Use again to bring one back; it is not skipped again.
    Skipped names stay in the names PDF and the shop count: they only stop being used in posts.
 5. Names you add yourself (Add name, Paste many) are never checked. Used names and posts already made are not touched.
-6. Autopilot skips letters that are short of US names (girls' Q and U today) and goes on to the next letter or theme.
+6. Autopilot skips letters that are short of US names (girls' Q, U and X today) and goes on to the next letter or theme.
 7. Bulk undo, if ever needed: in the Supabase SQL Editor run
    `update names set status = 'available' where status = 'skip' and autopilot_note = 'Not a US name';`
 8. Refresh the list once a year: run `npx tsx scripts/import-us-names.ts`, then commit `packs/unique-names/us-names.json`.
