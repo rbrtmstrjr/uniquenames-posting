@@ -62,6 +62,8 @@ export interface NamesDeps {
   rng: () => number;
   /** Which saved names are stock for this list. Default (Autopilot's posts): the available ones. Name Reels also take used names. */
   isStock?: (n: StockName) => boolean;
+  /** How many good names the list needs before it is held. Default MIN_GOOD_NAMES (Autopilot's posts). */
+  minGood?: number;
   /** The clock (ms); tests set it. Defaults to Date.now. */
   now?: () => number;
 }
@@ -152,8 +154,8 @@ export async function pickNames(d: NamesDeps, item: Pick<AutopilotItemRow, "gend
 
   // A random order of the good names (shuffle() returns a new array, `good` is not mutated); two-word names never repeat a word.
   const pool = item.style === "two-word" ? noRepeatedWords(shuffle(good, d.rng), Infinity) : shuffle(good, d.rng);
-  // A list of fewer names than the usual minimum (a reel swapping one name) needs only that many.
-  const need = Math.min(MIN_GOOD_NAMES, item.name_count);
+  // Autopilot passes no `minGood`; a reel swapping one name needs only one.
+  const need = d.minGood ?? MIN_GOOD_NAMES;
   if (pool.length < need) {
     // A failed suggestion round is a temporary outage, not the owner's problem: try again later.
     if (outOfTime) return { ...base, kind: "retry", error: "Ran out of time picking names; trying again." };

@@ -33,25 +33,42 @@ async function slideAndReel(sb: SB, slideId: string): Promise<{ error: string } 
   return { slide: slide as NameReelSlideRow, reel: reel as NameReelRow };
 }
 
-/** Change a slide (guarded by its version, which goes up by one), then set the reel to be made again (guarded the same way). */
-async function editSlide(sb: SB, slide: NameReelSlideRow, reel: NameReelRow, patch: Record<string, unknown>): Promise<string | null> {
-  const { data, error } = await sb.from("name_reel_slides").update({ ...patch, version: slide.version + 1 }).eq("id", slide.id).eq("version", slide.version).select("id");
-  if (error) return error.message;
-  if (!data?.length) return STALE;
-  return reRender(sb, reel);
-}
+const ON_FACEBOOK = "This reel is already on Facebook (or scheduled), so it can't be changed.";
+const onFacebook = (reel: Pick<NameReelRow, "fb_state">) => !!reel.fb_state && FB_LOCKED.has(reel.fb_state);
 
 /**
  * The reel is made again: a new version, no video, back in line with a fresh 3 tries (a reel that needed attention
  * included). The worker makes whatever the slides lack (a voice line, a photo) first, then renders. A result it was
- * making for the old version is dropped (it saves by version).
+ * making for the old version is dropped (it saves by version). A stale reel version is re-read and tried once more.
  */
 async function reRender(sb: SB, reel: NameReelRow): Promise<string | null> {
-  const { data, error } = await sb.from("name_reels")
-    .update({ version: reel.version + 1, video_path: null, status: "making", attempts: 0, error: null })
-    .eq("id", reel.id).eq("version", reel.version).select("id");
-  if (error) return error.message;
-  return data?.length ? null : STALE;
+  let version = reel.version;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { data, error } = await sb.from("name_reels")
+      .update({ version: version + 1, video_path: null, status: "making", attempts: 0, error: null })
+      .eq("id", reel.id).eq("version", version).select("id");
+    if (error) return error.message;
+    if (data?.length) return null;
+    const { data: fresh, error: readError } = await sb.from("name_reels").select("version, fb_state").eq("id", reel.id).maybeSingle();
+    if (readError) return readError.message;
+    const f = fresh as Pick<NameReelRow, "version" | "fb_state"> | null;
+    if (!f) return NOT_FOUND;
+    if (onFacebook(f)) return ON_FACEBOOK;
+    version = f.version;
+  }
+  return STALE;
+}
+
+/**
+ * Change a slide (guarded by its version, which goes up by one), then set the reel to be made again. `slideChanged`
+ * tells the caller whether the slide write went through, so a failure of the reel write is never mistaken for a
+ * slide that did not change.
+ */
+async function editSlide(sb: SB, slide: NameReelSlideRow, reel: NameReelRow, patch: Record<string, unknown>): Promise<{ slideChanged: boolean; error: string | null }> {
+  const { data, error } = await sb.from("name_reel_slides").update({ ...patch, version: slide.version + 1 }).eq("id", slide.id).eq("version", slide.version).select("id");
+  if (error) return { slideChanged: false, error: error.message };
+  if (!data?.length) return { slideChanged: false, error: STALE };
+  return { slideChanged: true, error: await reRender(sb, reel) };
 }
 
 export async function createReelAction(input: CreateReelInput): Promise<ActionResult<{ reelId: string }>> {
@@ -70,10 +87,11 @@ export async function swapReelNameAction(slideId: string): Promise<ActionResult>
   if ("error" in got) return fail(got.error);
   const { slide, reel } = got;
   if (slide.kind !== "name") return fail(NAME_SLIDES_ONLY);
+  if (onFacebook(reel)) return fail(ON_FACEBOOK);
 
   // The reel's own names are never stock (they are on this reel), so the next good name is a different one.
   const picked = await pickNames(
-    reelNamesDeps(sb, reel),
+    reelNamesDeps(sb, { gender: reel.gender, style: reel.style, minGood: 1 }),
     { gender: reel.gender, style: reel.style, letter: reel.letter, name_theme: reel.name_theme, name_count: 1 },
     null, Date.now() + NAMES_DEADLINE_MS,
   );
@@ -88,15 +106,21 @@ export async function swapReelNameAction(slideId: string): Promise<ActionResult>
   const { data: taken, error: takeError } = await sb.from("names").update({ name_reel_id: reel.id }).eq("id", next.id).is("name_reel_id", null).select("id");
   if (takeError) return fail(takeError.message);
   if (!taken?.length) return fail("That name was just used in another reel. Try again.");
-  const bad = await editSlide(sb, slide, reel, {
+  const edit = await editSlide(sb, slide, reel, {
     name_id: next.id, name: next.name, meaning: next.meaning, say_as: null, voice_path: null,
     spoken: spokenFor("name", { name: next.name, meaning: next.meaning }, activePack().reels),
   });
-  if (bad) {
+  if (!edit.slideChanged) {
+    // The slide still has the old name: put the new one back.
     await sb.from("names").update({ name_reel_id: null }).eq("id", next.id).eq("name_reel_id", reel.id);
-    return fail(bad);
+    return fail(edit.error ?? STALE);
   }
-  if (slide.name_id) await sb.from("names").update({ name_reel_id: null }).eq("id", slide.name_id).eq("name_reel_id", reel.id);
+  // The slide has the new name now, so the old one is free whatever happened to the reel's re-render.
+  if (slide.name_id) {
+    const { error: freeError } = await sb.from("names").update({ name_reel_id: null }).eq("id", slide.name_id).eq("name_reel_id", reel.id);
+    if (freeError) console.error("swapReelNameAction: could not free the old name", freeError.message);
+  }
+  if (edit.error) return fail(edit.error);
   revalidatePath("/reels");
   return { ok: true };
 }
@@ -107,8 +131,9 @@ export async function remakeReelPhotoAction(slideId: string): Promise<ActionResu
   const sb = await createClient();
   const got = await slideAndReel(sb, slideId);
   if ("error" in got) return fail(got.error);
-  const bad = await editSlide(sb, got.slide, got.reel, { seed: nextSeed(got.slide.id, got.slide.version + 1, got.slide.seed), photo_path: null });
-  if (bad) return fail(bad);
+  if (onFacebook(got.reel)) return fail(ON_FACEBOOK);
+  const edit = await editSlide(sb, got.slide, got.reel, { seed: nextSeed(got.slide.id, got.slide.version + 1, got.slide.seed), photo_path: null });
+  if (edit.error) return fail(edit.error);
   revalidatePath("/reels");
   return { ok: true };
 }
@@ -126,11 +151,12 @@ export async function setSayAsAction(slideId: string, sayAs: string | null): Pro
   if ("error" in got) return fail(got.error);
   const { slide, reel } = got;
   if (slide.kind !== "name") return fail(NAME_SLIDES_ONLY);
-  const bad = await editSlide(sb, slide, reel, {
+  if (onFacebook(reel)) return fail(ON_FACEBOOK);
+  const edit = await editSlide(sb, slide, reel, {
     say_as: clean, voice_path: null,
     spoken: spokenFor("name", { name: slide.name ?? "", meaning: slide.meaning ?? "", sayAs: clean }, activePack().reels),
   });
-  if (bad) return fail(bad);
+  if (edit.error) return fail(edit.error);
   revalidatePath("/reels");
   return { ok: true };
 }
@@ -202,11 +228,12 @@ export async function saveReelCaptionAction(reelId: string, caption: string): Pr
 export async function rewriteReelCaptionAction(reelId: string): Promise<ActionResult<{ caption: string }>> {
   await requireOwner();
   const sb = await createClient();
-  const [{ data: reel }, { data: settings, error: settingsError }, latest] = await Promise.all([
+  const [{ data: reel, error: reelError }, { data: settings, error: settingsError }, latest] = await Promise.all([
     sb.from("name_reels").select("*").eq("id", reelId).maybeSingle(),
     sb.from("settings").select("*").eq("id", 1).maybeSingle(),
     loadReelHistory(sb),
   ]);
+  if (reelError) return fail("Couldn't load the reel. Your caption is unchanged. Try again in a moment.");
   if (!reel) return fail(NOT_FOUND);
   // Without the settings row the hashtags are unknown: writing would drop them, so stop here.
   if (settingsError || !settings) return fail("Could not read your settings. Your caption is unchanged. Try again in a moment.");

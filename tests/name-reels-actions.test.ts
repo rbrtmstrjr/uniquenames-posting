@@ -34,7 +34,7 @@ const slide = (o: Partial<NameReelSlideRow> = {}): NameReelSlideRow => ({
   prompt: `p ${VERTICAL}`, seed: 77, shot: "s", version: 5, photo_path: "photos/a.jpg", voice_path: "voice/a.mp3", voice_seconds: 2, voice_key: "k", updated_at: "", ...o,
 });
 
-type World = { exists?: boolean; voice?: string | null; reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; files?: Record<string, string[]> };
+type World = { exists?: boolean; voice?: string | null; reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; reelUpdateSeq?: number[]; files?: Record<string, string[]> };
 let w: World = {};
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: ID(900 + i) }));
 function world(x: World = {}) {
@@ -49,7 +49,7 @@ function world(x: World = {}) {
     }
     if (q.table === "names") return { data: op(q, "maybeSingle") ? NAMES[5] : NAMES };
     if (q.table === "name_reels" && op(q, "insert")) return {};
-    if (q.table === "name_reels" && isUpdate(q)) return { data: rows(w.reelUpdateRows ?? 1) };
+    if (q.table === "name_reels" && isUpdate(q)) return { data: rows(w.reelUpdateSeq ? (w.reelUpdateSeq.shift() ?? 1) : (w.reelUpdateRows ?? 1)) };
     if (q.table === "name_reels" && op(q, "limit")) return { data: [] };
     if (q.table === "name_reels" && op(q, "maybeSingle") && op(q, "select")![1] === "id") return { data: w.exists ? { id: REQ } : null };
     if (q.table === "name_reels" && op(q, "maybeSingle")) return { data: "reelRow" in w ? w.reelRow : reel() };
@@ -93,9 +93,13 @@ describe("createReelAction", () => {
     expect(op(claim, "is")).toEqual(["is", "name_reel_id", null]);
     expect(patchOf(claim)).toEqual({ name_reel_id: REQ });
     // the caption is saved on the reel; the theme is not marked used
-    expect(patchOf(updates("name_reels")[0])).toEqual({ caption: "A caption. #babynames", caption_style: "story", hashtag_set: "#babynames" });
+    expect(reelRow.claimed_at).toEqual(expect.any(String));
+    const [release, captionSave] = updates("name_reels");
+    expect(patchOf(release)).toEqual({ claimed_at: null });
+    expect(patchOf(captionSave)).toEqual({ caption: "A caption. #babynames", caption_style: "story", hashtag_set: "#babynames" });
     expect(updates("themes")).toHaveLength(0);
     expect(pickNames.mock.calls[0][1]).toMatchObject({ gender: "girl", style: "single", letter: "S", name_count: 8 });
+    expect(pickNames.mock.calls[0][0].minGood).toBe(8);
     noStatusWrites();
   });
 
@@ -159,6 +163,7 @@ describe("editing a reel", () => {
     pickNames.mockResolvedValueOnce({ kind: "ok", nameIds: [NAMES[5].id], style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
     expect(await A.swapReelNameAction(SLIDE)).toEqual({ ok: true });
     expect(pickNames.mock.calls[0][1]).toMatchObject({ name_count: 1, gender: "girl", style: "single" });
+    expect(pickNames.mock.calls[0][0].minGood).toBe(1);
     const s = updates("name_reel_slides")[0];
     expect(patchOf(s)).toEqual({
       name_id: NAMES[5].id, name: NAMES[5].name, meaning: NAMES[5].meaning, say_as: null, voice_path: null, version: 6,
@@ -223,6 +228,41 @@ describe("editing a reel", () => {
     expect(q.ops).toContainEqual(["eq", "status", "attention"]);
     world({ reelUpdateRows: 0 });
     expect((await A.retryReelAction(REEL)).ok).toBe(false);
+  });
+});
+
+describe("a stale or locked reel", () => {
+  const ok = { kind: "ok", nameIds: [NAMES[5].id], style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] };
+  it("swap keeps the new name and frees the old one when only the reel write is stale", async () => {
+    pickNames.mockResolvedValueOnce(ok);
+    world({ reelUpdateRows: 0 });
+    expect((await A.swapReelNameAction(SLIDE)).ok).toBe(false);
+    const names = updates("names");
+    expect(names.map((q) => patchOf(q).name_reel_id)).toEqual([REEL, null]);
+    expect(names[1].ops).toContainEqual(["eq", "id", NAMES[0].id]);
+  });
+  it("a stale reel version is re-read and the re-render tried once more", async () => {
+    world({ reelUpdateSeq: [0, 1], reelRow: reel({ version: 4 }) });
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: true });
+    const r = updates("name_reels");
+    expect(r).toHaveLength(2);
+    expect(patchOf(r[1])).toMatchObject({ version: 5, video_path: null, status: "making" });
+    expect(r[1].ops).toContainEqual(["eq", "version", 4]);
+  });
+  it("swap, remake and say-as are refused on a reel that is on Facebook", async () => {
+    for (const fb_state of ["published", "scheduled", "publishing"] as const) {
+      world({ reelRow: reel({ fb_state }) });
+      for (const r of [await A.swapReelNameAction(SLIDE), await A.remakeReelPhotoAction(SLIDE), await A.setSayAsAction(SLIDE, "Sia")]) {
+        expect(r).toEqual({ ok: false, error: "This reel is already on Facebook (or scheduled), so it can't be changed." });
+      }
+      expect(updates("name_reel_slides")).toHaveLength(0);
+      expect(updates("name_reels")).toHaveLength(0);
+      expect(pickNames).not.toHaveBeenCalled();
+    }
+  });
+  it("caption edits stay allowed on a reel that is on Facebook", async () => {
+    world({ reelRow: reel({ fb_state: "published" }) });
+    expect(await A.saveReelCaptionAction(REEL, "New words. #a")).toEqual({ ok: true });
   });
 });
 

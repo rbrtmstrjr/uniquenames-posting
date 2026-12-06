@@ -98,6 +98,8 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
   const { error: reelError } = await sb.from("name_reels").insert({
     id: reelId, gender: input.gender, style: input.style, letter, name_theme: nameTheme, title, follow_line: follow,
     theme_id: theme.id, subject_age: age, voice_id: voiceId, status: "making",
+    // Held as claimed until its slides and names are in place, so the PC cannot start on a reel with no slides.
+    claimed_at: new Date().toISOString(),
   });
   if (reelError) {
     if (reelError.code === "23505") return { ok: true, reelId };
@@ -124,6 +126,10 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
     await undo();
     return fail("Some names were just used in another reel. Try again.");
   }
+
+  // The reel is whole: let the PC take it.
+  const { error: releaseError } = await sb.from("name_reels").update({ claimed_at: null }).eq("id", reelId);
+  if (releaseError) console.error("createReelCore: could not release the new reel", releaseError.message);
 
   // 5. The caption (best effort: a failed save leaves the reel without one, and Rewrite makes it).
   const caption = await reelCaption(sb, { gender: input.gender, style: input.style, letter, name_theme: nameTheme, theme_id: theme.id, title },

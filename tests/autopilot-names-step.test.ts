@@ -211,9 +211,10 @@ describe("pickNames stock", () => {
     const r = await pickNames({ ...d, isStock: (n) => n.status === "used" }, item, null);
     expect(r.kind).toBe("ok");
   });
-  it("a one-name list needs one good name, not eight", async () => {
+  it("minGood sets the hold threshold; without it Autopilot's 8 stays, whatever the name count", async () => {
     const { d } = deps([nm("Sabina"), nm("Selah")], judgeWith());
-    const r = await pickNames(d, { ...item, name_count: 1 }, null);
+    expect((await pickNames(d, { ...item, name_count: 1 }, null)).kind).toBe("hold");
+    const r = await pickNames({ ...d, minGood: 1 }, { ...item, name_count: 1 }, null);
     expect(r.kind === "ok" && r.nameIds).toHaveLength(1);
   });
 });
