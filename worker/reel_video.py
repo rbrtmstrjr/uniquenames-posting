@@ -290,10 +290,18 @@ def encode(frames, audio_wav_path, out_mp4, fps=FPS):
                 for img in frames:
                     if img.size != (W, H):
                         raise JobError("A reel frame has the wrong size.")
-                    proc.stdin.write(img.convert("RGB").tobytes())
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass  # ffmpeg quit early: its message is below
+                    try:
+                        proc.stdin.write(img.convert("RGB").tobytes())
+                    except OSError:  # BrokenPipeError, or EINVAL on Windows: ffmpeg quit early, its message is below
+                        break
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            finally:
+                close = getattr(frames, "close", None)
+                if close:
+                    close()  # stops any queued frame renders now
             try:
                 code = proc.wait(timeout=ENCODE_WAIT)
             except subprocess.TimeoutExpired:

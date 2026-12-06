@@ -196,6 +196,17 @@ class EncodeTest(unittest.TestCase):
             self.assertEqual(sorted(os.listdir(d)), ["a.wav"])
 
 
+class EncodeFailureTest(unittest.TestCase):
+    def test_ffmpeg_quitting_early_is_a_plain_error_and_leaves_no_part(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out.mp4")
+            frames = (Image.new("RGB", (rv.W, rv.H)) for _ in range(300))
+            with self.assertRaises(JobError) as cm:
+                rv.encode(frames, os.path.join(d, "missing.wav"), out)
+            self.assertIn("ffmpeg couldn't make the video", str(cm.exception))
+            self.assertEqual(os.listdir(d), [])
+
+
 class RenderReelTest(unittest.TestCase):
     def test_render_reel_small(self):
         slides = [slide("hook", "Unique baby names", seconds=0.3), slide(seconds=0.3), slide("closing", "Follow", seconds=0.2)]
