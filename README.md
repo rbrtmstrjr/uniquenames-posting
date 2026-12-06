@@ -23,14 +23,6 @@ ordered and saved to the phone with the caption.
 - **Deeper lens look**: portrait 85mm f/1.8 for baby frames, macro 100mm f/2.8, shallow depth of field on wide shots.
 - New server-only secret `GEMINI_API_KEY` (see `docs/SETUP.md`). Existing install: follow "Upgrading to v2" there.
 
-## Reels (2026-10-05)
-- **Reels** page: Gemini 3.1 Pro writes a 90–120 s knitted-doll reel script (title, cast, one narration line + picture idea per image); the owner edits and approves it.
-- The PC then makes it for free, one step at a time between cards (cards always go first): **voice** (Chatterbox in ComfyUI) → **word timing** (faster-whisper) → **images** (Z-Image, 1080×1920) → **video** (ffmpeg: gentle zoom, voice, word-by-word captions at the bottom).
-- Live progress; tap an image for **New picture**, **Skip image** after 3 failures, **Try again**, **Make video again**.
-- Full video → `OneDrive\Pictures\Unique Names\Reels\<date> <title>.mp4` on the PC; a 720p preview in the private `reels` bucket (removed after 14 days).
-- **Settings > Reels > Images per reel** (10–40, default 40).
-- Needs migration `005_reels.sql` and the PC steps in `docs/SETUP.md` ("Adding Reels").
-
 Setup: `docs/SETUP.md`. Design: `docs/superpowers/specs/2026-10-04-uniquenames-posting-design.md`, v2 changes: `docs/superpowers/specs/2026-10-05-v2-feedback-design.md`.
 
 ## Post now / Schedule to Facebook (2026-11-04)
@@ -90,9 +82,7 @@ Design: `docs/superpowers/specs/2026-10-18-story-shots-design.md`.
 ## Fewer log lines (worker 2.8.0, 2026-10-17)
 The Supabase project went over the Free plan's 1 GB of logs: every request is a log line, and the idle PC worker sent
 about 2 a second (~5 million a month). Now:
-- **One request per poll**: `claim_next_job` (migration `020_one_claim.sql`) hands out the next card, reel step, voice
-  sample or theme preview in exactly the old order; the stuck-claim recovery rides on one poll a minute. Without 020 the
-  worker keeps the old calls (checked again every 10 minutes).
+- **One request per poll**: `claim_next_job` (migration `020_one_claim.sql`) hands out a card (and the Autopilot flag); the stuck-claim recovery rides on one poll a minute. Since worker 2.11.0 it always asks this way.
 - **Idle poll**: every 3 s while there is work, every 15 s after a minute with nothing to do (a new job starts within
   ~15 s, then it is back to 3 s at once).
 - **Heartbeat** once a minute, plus within seconds when ComfyUI opens or closes or the PC starts or stops working.

@@ -33,7 +33,7 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the new project's anon / publishable key
    - `ADMIN_EMAIL` = the login email from step 1.5
    - `GEMINI_API_KEY` (Sensitive; Production + Preview) — the same key as Unique Names is fine
-   - optional, as on Unique Names: `ANTHROPIC_API_KEY` (Sensitive), `AI_PROVIDER=claude`, `AI_SCRIPT_MODEL`
+   - optional, as on Unique Names: `ANTHROPIC_API_KEY` (Sensitive), `AI_PROVIDER=claude`
 3. **Deploy**. Open the site: the login shows the Name Nest logo on a strawberry gingham backdrop. Sign in.
 4. On your phone: open the site > Share > **Add to Home Screen** (the icon is the nest with a strawberry).
 5. Changing `NICHE` later needs a **Redeploy**. Never set `NICHE` on the Unique Names project.
@@ -43,7 +43,6 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    - `PAGE_ID=name-nest`, `PAGE_LABEL=Name Nest`
    - `SUPABASE_URL=` the new project's URL, `SUPABASE_SERVICE_ROLE_KEY=` its secret key
    - `OUTPUT_ROOT=` empty (cards go to `OneDrive\Pictures\Name Nest`)
-   - the US theme-preview family (uncomment the three `PREVIEW_*` lines of the example's Name Nest block).
 2. Restart the worker: Task Scheduler > **Unique Names card worker** > **End**, then **Run** (or reboot). The worker must
    be 2.7.1 or newer: the top of `worker/worker.log` lists both pages (`[name-nest] Name Nest -> https://…`).
 3. The Name Nest site's PC dot turns green within 15 s. While the PC is making a Unique Names job, the Name Nest site
@@ -69,10 +68,10 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
 - **Never** invite Filipino friends, share the page from a PH account, or cross-promote with Unique Names (both ways).
   The first viewers decide who Facebook shows the page to next.
 - Seed with **US-only ads**: a Page-likes campaign at **≥ $10/day**, United States only, Audience Network off, left
-  alone for 7 days; plus US boosts on the best Reels. Expect $0.50–2 per follower, ~$150–300 in month 1.
+  alone for 7 days; plus US boosts on the best posts. Expect $0.50–2 per follower, ~$150–300 in month 1.
 - Leave **"Show only in: United States"** OFF at launch (it permanently drops non-US followers; untested for a PH admin).
-- Never post the same card, album, caption or reel on both pages. Label realistic AI voice / video with **AI info**.
-- Cadence: a few Reels a week at first, building to 2–3 posts a day. Reels stay 60–90 s.
+- Never post the same card, album or caption on both pages. Label realistic AI images with **AI info**.
+- Cadence: a few posts a week at first, building to 2–3 posts a day.
 - Goal by day 60: ≥ 85 % US and < 5 % PH followers. Check Business Suite > Audience (location) weekly; if the PH share
   climbs, stop PH-reaching promotion first, then restrict single posts to the US.
 - Monetization is invite-only in 2026; plan for 3–6 months with no Meta payout. File a W-8BEN when invited.
