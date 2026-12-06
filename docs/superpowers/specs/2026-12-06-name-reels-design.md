@@ -66,8 +66,10 @@ are chosen so that re-running 025 can never touch it (see Database).
   - `skip`, `pending` and `reserved` names are left out.
 - The list follows the reel's gender and style. A letter reel also matches the first letter; a theme reel matches the
   theme. The US common/modern check (`usGateOn`) applies, as for posts.
-- When the list is short, the AI suggests names with the same suggestion code Today uses, under the same US check.
-  The new names are saved to the library as `available`, so posts can use them too, and the reel takes them.
+- The names are picked with Autopilot's name step: library names first, then AI suggestions while short (the same
+  suggestion code and US check), all checked by the Claude name judge. A reel never skips a name, because its judge
+  verdicts are not saved. New names are saved to the library as `available`, so posts can use them too, and the reel
+  takes them.
 - The best names go first, using the same ranking as the post front card's three best names.
 - Deleting a reel that hasn't been posted frees its names for other reels. Once posted, they stay used.
 - Style: Single by default. Two-word is allowed. Its line is "{First Middle}. It means {meaning}.".
@@ -88,8 +90,8 @@ are chosen so that re-running 025 can never touch it (see Database).
     - **Say it as:** a respelling ElevenLabs reads instead of the name, for example "Ah-NAY-lee". Only the spoken
       text changes; the screen still shows the real name.
     - Any of these redoes only that slide's photo or voice line, then rebuilds the video.
-  - **Caption:** the AI writes a mom-to-mom caption with hashtags from the pool, the same caption code as posts with
-    reel wording. It can be edited and rewritten.
+  - **Caption:** the AI writes a mom-to-mom caption with hashtags from the pool, the same caption code as posts and
+    its own recent-reels history. It can be edited and rewritten.
   - **Post now** or **Schedule**, with the date and time picker and suggested times used for posts.
   - **Delete** (it frees the names if the reel isn't posted).
 - **Settings > Reels:**
@@ -102,8 +104,9 @@ are chosen so that re-running 025 can never touch it (see Database).
   Today and Autopilot posts are never delayed. It keeps the same arguments and return shape plus a `reel` kind. The
   Autopilot flag is unchanged.
 - **Steps per reel**, one step per claim, each saved with a version guard (as cards):
-  1. **photos:** one per claim, through ComfyUI;
-  2. **voice:** each line through ElevenLabs. A line is voiced again only when its text or the voice changes;
+  1. **voice:** each line through ElevenLabs, first so ElevenLabs problems show at once and the music length is
+     known. A line is voiced again only when its text or the voice changes;
+  2. **photos:** one per claim, through ComfyUI;
   3. **music:** ACE-Step 1.5 through ComfyUI. This brings back `ace_step_graph` from git history (6b6ce4c
      `worker/music.py`);
   4. **render:** Pillow draws the frames and ffmpeg (imageio-ffmpeg) encodes them. The sub-pixel zoom and the audio
@@ -118,7 +121,7 @@ are chosen so that re-running 025 can never touch it (see Database).
     e.g. "ElevenLabs: out of credits". It has a **Try again** button.
 - **Time:** about 6–8 minutes per reel on this PC (10 photos at about 20 s each, music about 1 min, render 1–2 min).
 - **Errors:**
-  - Each step gets 3 tries.
+  - Each step gets 3 tries. A failure clears the claim and keeps the reel making; the third sets needs attention.
   - A missing ACE-Step model gives "Music model missing (see SETUP)".
   - With ComfyUI offline, the step waits, like cards.
   - A reel over 85 s fails with a message to drop a name.
@@ -178,7 +181,8 @@ are chosen so that re-running 025 can never touch it (see Database).
   - the reel list rules (never in a reel, names used in posts allowed, skip/pending/reserved out, letter and theme,
     US check, AI fill saved as `available`), and ranking;
   - the slide plan and spoken text (the "say it as" text is spoken, the real name is shown);
-  - captions; the reel actions (generate, swap, remake, re-voice, delete frees names);
+  - captions; the reel actions (generate, swap, remake, re-voice, delete frees names), and that no action
+    writes `names.status`;
   - the Facebook reels client with a fake fetch: start, upload by URL, finish, published and scheduled, errors;
   - the pages (progress, player, slide buttons, Post now and Schedule);
   - the nav: 5 phone tabs.
