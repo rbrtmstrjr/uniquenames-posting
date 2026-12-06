@@ -99,6 +99,8 @@ export interface SettingsRow {
   /** Name Reels (migration 026; absent before it runs): the ElevenLabs voice, and the voice sample the PC made for it. */
   elevenlabs_voice_id?: string | null; voice_sample_path?: string | null;
   voice_sample_voice_id?: string | null; voice_sample_claimed_at?: string | null;
+  /** Why the PC could not make the sample for `voice_sample_voice_id` (shown with Try again); null = no error. */
+  voice_sample_error?: string | null;
 }
 export interface WorkerStatusRow {
   id: 1; last_seen: string | null; comfyui_ok: boolean; gpu: string | null; current_card_id: string | null;

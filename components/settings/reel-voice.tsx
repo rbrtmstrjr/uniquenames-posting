@@ -1,10 +1,13 @@
 "use client";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ExternalLink, Play } from "lucide-react";
+import { ExternalLink, Play, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/shadcn/input";
 import { voiceIdProblem } from "@/lib/actions/validate";
+import { retryVoiceSampleAction } from "@/lib/actions/settings";
+import { callAction } from "@/lib/actions/call";
 import { useSignedUrls } from "@/lib/realtime/signed-urls";
 import type { SettingsRow } from "@/lib/db/types";
 
@@ -13,7 +16,8 @@ export const SAMPLE_WAITING = "Your PC is making a sample… (it needs the worke
 
 /**
  * Settings > Reels: the ElevenLabs voice the reels are read in. The PC makes a short sample as soon as the saved voice
- * changes; Play sample plays it once it is for the voice that is saved now. The ElevenLabs key itself lives on the PC.
+ * changes; Play sample plays it once it is for the voice that is saved now. When the PC could not make it, the reason
+ * shows with Try again (the PC then makes it again). The ElevenLabs key itself lives on the PC.
  */
 export function ReelVoice({ value, onChange, available, saved }: {
   /** The voice ID as typed in the form. */
@@ -21,13 +25,25 @@ export function ReelVoice({ value, onChange, available, saved }: {
   /** The database has the Name Reels columns (migration 026). */
   available: boolean;
   /** The settings as saved: the voice and its sample. */
-  saved: Pick<SettingsRow, "elevenlabs_voice_id" | "voice_sample_path" | "voice_sample_voice_id">;
+  saved: Pick<SettingsRow, "elevenlabs_voice_id" | "voice_sample_path" | "voice_sample_voice_id" | "voice_sample_error">;
 }) {
   const router = useRouter();
   const audio = useRef<HTMLAudioElement>(null);
+  const [retrying, setRetrying] = useState(false);
+  // Try again went through for these saved settings: the error is hidden until the refresh brings the new ones.
+  const [askedFor, setAskedFor] = useState<object | null>(null);
   const problem = voiceIdProblem(value);
   const savedId = saved.elevenlabs_voice_id ?? null;
   const sampleReady = !!savedId && !!saved.voice_sample_path && saved.voice_sample_voice_id === savedId;
+  const sampleError = !!savedId && saved.voice_sample_voice_id === savedId && askedFor !== saved ? saved.voice_sample_error ?? null : null;
+  const tryAgain = async () => {
+    setRetrying(true);
+    const r = await callAction(() => retryVoiceSampleAction());
+    setRetrying(false);
+    if (!r.ok) { toast.error(r.error); return; }
+    setAskedFor(saved);
+    router.refresh();
+  };
   const urlFor = useSignedUrls([sampleReady ? saved.voice_sample_path : null], "name-reels");
   const url = sampleReady ? urlFor(saved.voice_sample_path) : undefined;
 
@@ -48,6 +64,11 @@ export function ReelVoice({ value, onChange, available, saved }: {
             <>
               <Button variant="subtle" size="sm" disabled={!url} onClick={() => { void audio.current?.play(); }}><Play className="size-4" aria-hidden /> Play sample</Button>
               {url && <audio ref={audio} src={url} preload="none" />}
+            </>
+          ) : sampleError ? (
+            <>
+              <p role="alert" className="w-full text-xs font-semibold text-bad">Your PC couldn&apos;t make a sample: {sampleError}</p>
+              <Button variant="subtle" size="sm" loading={retrying} onClick={() => void tryAgain()}><RotateCcw className="size-4" aria-hidden /> Try again</Button>
             </>
           ) : (
             <>

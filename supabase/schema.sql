@@ -47,6 +47,7 @@ create table if not exists public.settings (
   voice_sample_path text,
   voice_sample_voice_id text,
   voice_sample_claimed_at timestamptz,
+  voice_sample_error text check (voice_sample_error is null or char_length(voice_sample_error) <= 300),  -- why the PC could not make it
   updated_at timestamptz not null default now(),
   check (min_images <= max_images)
 );
@@ -878,7 +879,8 @@ end $$;
 -- music = none; render = all slides by position. A reel's next step is voice, then photo, then music, then render; a
 -- reel with nothing left is marked 'ready'. photo and music need ComfyUI (p_comfy_ok): such a reel waits (and the next
 -- reel is looked at) while ComfyUI is closed. A claim sets claimed_at and attempts + 1; requeue_stuck_name_reels()
--- frees a claim that went quiet.
+-- frees a claim that went quiet. A sample the PC could not make is saved with its voice and voice_sample_error (no path),
+-- so it is not handed out again until the owner presses Try again or saves another voice (both clear the mark).
 create or replace function public.claim_next_name_reel_step(p_comfy_ok boolean) returns jsonb language plpgsql as $$
 declare
   r public.name_reels; v_voice text; v_step text; v_slides jsonb;

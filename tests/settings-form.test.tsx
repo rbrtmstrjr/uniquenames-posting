@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TEXT_SETTINGS_DEFAULTS, type SettingsRow } from "@/lib/db/types";
 import { polyfillRadix } from "./helpers/radix-jsdom";
 
@@ -9,11 +9,12 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 vi.mock("@/lib/realtime/signed-urls", () => ({ useSignedUrls: () => (p?: string | null) => (p ? `https://signed.example/${p}` : undefined) }));
 vi.mock("@/components/shell/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: vi.fn() } }) }));
-const { callAction, saveSettingsAction } = vi.hoisted(() => ({
+const { callAction, saveSettingsAction, retryVoiceSampleAction } = vi.hoisted(() => ({
   callAction: vi.fn(async (fn: () => Promise<unknown>) => { await fn(); return { ok: true }; }),
   saveSettingsAction: vi.fn(async (_s: unknown) => ({ ok: true })),
+  retryVoiceSampleAction: vi.fn(async () => ({ ok: true })),
 }));
-vi.mock("@/lib/actions/settings", () => ({ saveSettingsAction }));
+vi.mock("@/lib/actions/settings", () => ({ saveSettingsAction, retryVoiceSampleAction }));
 vi.mock("@/lib/actions/call", () => ({ callAction }));
 const { SettingsForm } = await import("@/components/settings/settings-form");
 
@@ -268,5 +269,30 @@ describe("SettingsForm: Reels voice", () => {
     expect(screen.getByText(/Your PC is making a sample/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("a sample the PC could not make shows why, and Try again asks the PC again", async () => {
+    refresh.mockClear();
+    const failed = { ...initial, elevenlabs_voice_id: VOICE, voice_sample_path: null, voice_sample_voice_id: VOICE, voice_sample_error: "ElevenLabs: voice not found. Check the voice ID in Settings > Reels." };
+    const { rerender } = render(<SettingsForm initial={failed} />);
+    expect(screen.getByRole("alert").textContent).toBe("Your PC couldn't make a sample: ElevenLabs: voice not found. Check the voice ID in Settings > Reels.");
+    expect(screen.queryByText(/Your PC is making a sample/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(retryVoiceSampleAction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    // until the refresh comes back the PC is shown making it; the refreshed settings (mark cleared) say the same
+    expect(await screen.findByText(/Your PC is making a sample/)).toBeTruthy();
+    rerender(<SettingsForm initial={{ ...failed, voice_sample_voice_id: null, voice_sample_error: null }} />);
+    expect(screen.getByText(/Your PC is making a sample/)).toBeTruthy();
+    // a new failure that comes back later shows again
+    rerender(<SettingsForm initial={{ ...failed, voice_sample_error: "ElevenLabs is not answering. Try again later." }} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/not answering/);
+  });
+
+  it("an error from a sample of another voice is not shown (the PC is making the new one)", () => {
+    render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: VOICE, voice_sample_path: null, voice_sample_voice_id: "OtherVoice123456", voice_sample_error: "old error" }} />);
+    expect(screen.queryByText(/old error/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText(/Your PC is making a sample/)).toBeTruthy();
   });
 });

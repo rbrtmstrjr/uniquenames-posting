@@ -2,10 +2,12 @@
 -- the Supabase SQL editor and run it. Safe to run more than once. Needs 025_remove_reels.sql first (and every migration
 -- before it). A fresh project gets all of this from supabase/schema.sql already.
 -- Adds: the reel tables name_reels + name_reel_slides, names.name_reel_id (the reel's name list; a reel never changes
--- names.status), the ElevenLabs voice settings, the storage bucket 'name-reels', claim_next_name_reel_step(),
--- requeue_stuck_name_reels(), and a new claim_next_job that hands out cards first, then reel steps.
+-- names.status), the ElevenLabs voice settings (the voice, its sample, and why a sample failed), the storage bucket
+-- 'name-reels', claim_next_name_reel_step(), requeue_stuck_name_reels(), and a new claim_next_job that hands out cards
+-- first, then reel steps.
 -- Nothing here touches the names, posts, cards or settings data that already exist.
--- Go-live order: run this file, then update and restart the PC worker. Re-running 025 after this file puts the card-only
+-- Go-live order (docs/SETUP.md, "Name Reels"): stop the PC worker (Task Scheduler: End), run this file, then start the
+-- worker again (Task Scheduler: Run; worker.log says 2.12.0). Re-running 025 after this file puts the card-only
 -- claim_next_job back (the tables stay); run this file again to restore the reel branch.
 --
 -- The worker's save contract (every write goes through PostgREST with the service-role key):
@@ -69,6 +71,8 @@ alter table public.settings add column if not exists elevenlabs_voice_id text ch
 alter table public.settings add column if not exists voice_sample_path text;
 alter table public.settings add column if not exists voice_sample_voice_id text;
 alter table public.settings add column if not exists voice_sample_claimed_at timestamptz;
+-- why the PC could not make the sample for voice_sample_voice_id (shown on Settings > Reels with Try again); null = no error
+alter table public.settings add column if not exists voice_sample_error text check (voice_sample_error is null or char_length(voice_sample_error) <= 300);
 
 -- ---------------------------------------------------------------- 3. updated_at
 do $$ declare t text; begin
@@ -86,7 +90,8 @@ end $$;
 -- music = none; render = all slides by position. A reel's next step is voice, then photo, then music, then render; a
 -- reel with nothing left is marked 'ready'. photo and music need ComfyUI (p_comfy_ok): such a reel waits (and the next
 -- reel is looked at) while ComfyUI is closed. A claim sets claimed_at and attempts + 1; requeue_stuck_name_reels()
--- frees a claim that went quiet.
+-- frees a claim that went quiet. A sample the PC could not make is saved with its voice and voice_sample_error (no path),
+-- so it is not handed out again until the owner presses Try again or saves another voice (both clear the mark).
 create or replace function public.claim_next_name_reel_step(p_comfy_ok boolean) returns jsonb language plpgsql as $$
 declare
   r public.name_reels; v_voice text; v_step text; v_slides jsonb;

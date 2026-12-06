@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { TEXT_SETTINGS_DEFAULTS } from "@/lib/db/types";
 import { TEXT_SETTING_KEYS, validateSettings, type SettingsInput } from "./validate";
@@ -62,6 +63,7 @@ export async function saveSettingsAction(s: SettingsInput): Promise<ActionResult
     if (missing && !v2Missing && V2_COLUMNS.some((c) => error.message.includes(c))) { v2Missing = true; continue; }
     return fail(error.message);
   }
+  if (!v26Missing && V26_COLUMN in v26) await clearOtherVoiceSampleError(sb, v26[V26_COLUMN] as string | null);
   revalidatePath("/", "layout");
   const notes: string[] = [];
   if (v2Missing) {
@@ -80,4 +82,26 @@ export async function saveSettingsAction(s: SettingsInput): Promise<ActionResult
   if (v26Missing)
     notes.push("Saved, except the Reels voice: the database needs the Name Reels update first (run supabase/migrations/026_name_reels.sql).");
   return notes.length ? fail(notes.join(" ")) : { ok: true };
+}
+
+/**
+ * A new voice starts clean: a voice sample the PC could not make for another voice loses its error and its mark, so the
+ * PC makes the sample for the voice saved now. A failed sample for the voice saved now keeps its error (Try again).
+ * Best effort: the settings are saved already.
+ */
+async function clearOtherVoiceSampleError(sb: SupabaseClient, voice: string | null): Promise<void> {
+  let q = sb.from("settings").update({ voice_sample_error: null, voice_sample_voice_id: null }).eq("id", 1).not("voice_sample_error", "is", null);
+  if (voice) q = q.neq("voice_sample_voice_id", voice);
+  const { error } = await q;
+  if (error) console.error("saveSettingsAction: could not clear the old voice sample error", error.message);
+}
+
+/** Settings > Reels, Try again after the PC could not make the voice sample: its mark is cleared, so the PC makes it again. */
+export async function retryVoiceSampleAction(): Promise<ActionResult> {
+  await requireOwner();
+  const sb = await createClient();
+  const { error } = await sb.from("settings").update({ voice_sample_voice_id: null, voice_sample_error: null, voice_sample_claimed_at: null }).eq("id", 1);
+  if (error) return fail(error.message);
+  revalidatePath("/settings");
+  return { ok: true };
 }

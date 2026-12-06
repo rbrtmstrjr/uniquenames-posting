@@ -129,12 +129,13 @@ describe("026_name_reels.sql on the live database (v1 + 002..025)", () => {
     const db = await db026();
     const cols = (await rows<{ table_name: string; column_name: string }>(db, `select table_name, column_name from information_schema.columns
       where table_schema = 'public' and (table_name = any($1) or (table_name = 'names' and column_name = 'name_reel_id')
-        or (table_name = 'settings' and column_name in ('elevenlabs_voice_id', 'voice_sample_path', 'voice_sample_voice_id', 'voice_sample_claimed_at')))`, [NEW_TABLES]))
+        or (table_name = 'settings' and column_name in ('elevenlabs_voice_id', 'voice_sample_path', 'voice_sample_voice_id', 'voice_sample_claimed_at',
+          'voice_sample_error')))`, [NEW_TABLES]))
       .map((c) => `${c.table_name}.${c.column_name}`);
     expect(cols.filter((c) => c.startsWith("name_reels.")).length).toBe(32);
     expect(cols.filter((c) => c.startsWith("name_reel_slides.")).length).toBe(18);
     expect(cols).toEqual(expect.arrayContaining(["names.name_reel_id", "settings.elevenlabs_voice_id", "settings.voice_sample_path",
-      "settings.voice_sample_voice_id", "settings.voice_sample_claimed_at"]));
+      "settings.voice_sample_voice_id", "settings.voice_sample_claimed_at", "settings.voice_sample_error"]));
     expect(await one(db, `select indexname from pg_indexes where indexname = 'names_name_reel_id'`)).toEqual({ indexname: "names_name_reel_id" });
     expect((await rows<{ proname: string }>(db, `select proname from pg_proc where proname in ('claim_next_name_reel_step', 'requeue_stuck_name_reels') order by 1`)).map((r) => r.proname))
       .toEqual(["claim_next_name_reel_step", "requeue_stuck_name_reels"]);
@@ -157,6 +158,9 @@ describe("026_name_reels.sql on the live database (v1 + 002..025)", () => {
     await bad(`insert into name_reel_slides (reel_id, position, kind, spoken, prompt, seed) values ($1, 5, 'intro', 's', 'p', 1)`, [ok]);
     await bad(`insert into name_reel_slides (reel_id, position, kind, spoken, prompt, seed) values ($1, 0, 'name', 's', 'p', 1)`, [ok]); // unique (reel_id, position)
     await bad(`update settings set elevenlabs_voice_id = 'short' where id = 1`);
+    await bad(`update settings set voice_sample_error = $1 where id = 1`, ["x".repeat(301)]);
+    await db.query(`update settings set voice_sample_error = $1 where id = 1`, ["x".repeat(300)]);
+    await db.query(`update settings set voice_sample_error = null where id = 1`);
     await db.query(`update settings set elevenlabs_voice_id = 'EXAVITQu4vr4xnSDxMaL' where id = 1`);
     expect(await one(db, `select music_seed >= 0 as ok, version, attempts, status from name_reels where id = $1`, [ok])).toEqual({ ok: true, version: 1, attempts: 0, status: "making" });
     // the theme link is cleared when the theme goes; the slides go with their reel; names keep their row
@@ -340,6 +344,21 @@ describe("the voice sample step", () => {
     expect(await claim(db)).toMatchObject({ kind: "reel", job: { step: "sample", voice_id: "EXAVITQu4vr4xnSDxMaL" } });
   });
 
+  it("a sample the PC could not make (its voice + an error) is not handed out again until Try again or another voice", async () => {
+    const db = await db026();
+    // the worker's failure save
+    await db.query(`update settings set elevenlabs_voice_id = 'EXAVITQu4vr4xnSDxMaL', voice_sample_voice_id = 'EXAVITQu4vr4xnSDxMaL',
+      voice_sample_path = null, voice_sample_error = 'ElevenLabs: voice not found.', voice_sample_claimed_at = null where id = 1`);
+    expect(await step(db)).toBeNull();
+    // Try again (the website): the mark is cleared, so the PC makes it again
+    await db.query(`update settings set voice_sample_voice_id = null, voice_sample_error = null, voice_sample_claimed_at = null where id = 1`);
+    expect(await step(db)).toEqual({ step: "sample", voice_id: "EXAVITQu4vr4xnSDxMaL" });
+    // another voice is asked for at once too
+    await db.query(`update settings set voice_sample_voice_id = 'EXAVITQu4vr4xnSDxMaL', voice_sample_error = 'x', voice_sample_claimed_at = null,
+      elevenlabs_voice_id = '21m00Tcm4TlvDq8ikWAM' where id = 1`);
+    expect(await step(db)).toEqual({ step: "sample", voice_id: "21m00Tcm4TlvDq8ikWAM" });
+  });
+
   it("is skipped when no voice is set or the sample is already made with it", async () => {
     const db = await db026();
     expect(await step(db)).toBeNull();
@@ -440,7 +459,8 @@ describe("025 run again after 026", () => {
     expect((await rows<{ proname: string }>(db, `select proname from pg_proc where proname in ('claim_next_name_reel_step', 'requeue_stuck_name_reels') order by 1`)).map((r) => r.proname))
       .toEqual(["claim_next_name_reel_step", "requeue_stuck_name_reels"]);
     expect(await rows(db, `select column_name from information_schema.columns where table_name = 'settings' and column_name like '%voice%' order by 1`))
-      .toEqual([{ column_name: "elevenlabs_voice_id" }, { column_name: "voice_sample_claimed_at" }, { column_name: "voice_sample_path" }, { column_name: "voice_sample_voice_id" }]);
+      .toEqual([{ column_name: "elevenlabs_voice_id" }, { column_name: "voice_sample_claimed_at" }, { column_name: "voice_sample_error" },
+        { column_name: "voice_sample_path" }, { column_name: "voice_sample_voice_id" }]);
     expect(await one(db, `select prosrc !~ 'name_reel' as card_only from pg_proc where oid = '${SIG}'::regprocedure`)).toEqual({ card_only: true });
     expect(await claim(db)).toBeNull(); // the waiting reel is not handed out
     await db.exec(m026);
