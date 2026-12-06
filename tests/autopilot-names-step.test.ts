@@ -11,7 +11,7 @@ const judgeWith = (bad: Record<string, Partial<NameVerdict>> = {}) => vi.fn(asyn
   ok: true as const, usage,
   data: i.names.map((n) => ({ name: n.name, good: true, fits: true, reason: "", meaning: n.meaning.toLowerCase(), meaning_wrong: false, appeal: 5, ...bad[n.name] })),
 }));
-const item = { gender: "girl" as const, letter: "S", name_theme: null, name_count: 10 };
+const item = { gender: "girl" as const, letter: "S", name_theme: null, name_count: 10, style: "single" as const };
 const S = ["Sabina", "Selah", "Sienna", "Sloane", "Stella", "Sage", "Sora", "Saoirse", "Sylvie", "Seraphina", "Solene", "Sunny"];
 const deps = (names: RepoName[], judge: NamesDeps["judge"], suggest?: NamesDeps["suggest"]) => {
   const m = memoryRepo({ names });
@@ -108,7 +108,7 @@ describe("pickNames", () => {
   it("a name-theme post judges every saved name of the gender for fit, with the hint", async () => {
     const judge = judgeWith({ Stella: { fits: false, reason: "not biblical" } });
     const { d, m } = deps([nm("Ruth"), nm("Stella"), nm("Ezra", { gender: "boy" })], judge);
-    await pickNames(d, { gender: "girl", letter: null, name_theme: "Biblical", name_count: 10 }, "names from the Bible");
+    await pickNames(d, { gender: "girl", letter: null, name_theme: "Biblical", name_count: 10, style: "single" as const }, "names from the Bible");
     expect(judge.mock.calls[0][0]).toMatchObject({ target: { kind: "theme", title: "Biblical", hint: "names from the Bible" } });
     expect(judge.mock.calls[0][0].names.map((n: { name: string }) => n.name)).toEqual(["Ruth", "Stella"]);
     expect(m.db.skipped).toEqual([]);
@@ -118,7 +118,7 @@ describe("pickNames", () => {
     const stock = Array.from({ length: 70 }, (_, i) => nm(`Name${i}`));
     const judge = judgeWith();
     const { d } = deps(stock, judge);
-    await pickNames(d, { gender: "girl", letter: null, name_theme: "Biblical", name_count: 10 }, null);
+    await pickNames(d, { gender: "girl", letter: null, name_theme: "Biblical", name_count: 10, style: "single" as const }, null);
     const sent: string[] = judge.mock.calls[0][0].names.map((n: { name: string }) => n.name);
     expect(sent).toHaveLength(60);
     expect(sent.every((n) => stock.some((s) => s.name === n))).toBe(true);
@@ -164,5 +164,21 @@ describe("pickNames", () => {
     const list = [{ id: "a", appeal: 5 }, { id: "b", appeal: 7 }, { id: "c", appeal: 7 }, { id: "d", appeal: 1 }, { id: "e", appeal: 6 }];
     expect(bestFirst(list).map((x) => x.id)).toEqual(["b", "c", "e", "a", "d"]);
     expect(bestFirst(list.slice(0, 2)).map((x) => x.id)).toEqual(["b", "a"]);
+  });
+
+  it("a two-word item uses only two-word stock, asks for two-word names and saves them as two-word", async () => {
+    const two = ["Sage Lily", "Sloane Rose", "Stella Mae", "Sienna Jade", "Selah Joy", "Sunny Belle", "Sora Faye", "Sylvie Ann"];
+    const stock = [...two.map((n) => nm(n, { style: "two-word" })), ...S.map((n) => nm(n))];
+    const judge = judgeWith();
+    const suggest = vi.fn(async () => ({ ok: true as const, names: [{ name: "Skye Ivy", meaning: "sky and ivy" }, { name: "Sasha Pearl", meaning: "defender and pearl" }] }));
+    const { d, m } = deps(stock, judge, suggest);
+    const r = await pickNames(d, { ...item, style: "two-word", name_count: 10 }, null);
+    // The judge saw only two-word names (the first call), the new ones after.
+    expect((judge.mock.calls[0][0] as { names: { name: string }[] }).names.map((n) => n.name).sort()).toEqual([...two].sort());
+    expect(suggest).toHaveBeenCalledWith(expect.objectContaining({ style: "two-word" }));
+    expect(m.db.names.filter((n) => n.id.startsWith("new-")).every((n) => n.style === "two-word")).toBe(true);
+    expect(r.kind).toBe("ok");
+    expect(r.kind === "ok" && r.style).toBe("two-word");
+    expect(r.kind === "ok" && r.nameIds.every((id) => !S.some((n) => id === `n-${n}`))).toBe(true);
   });
 });

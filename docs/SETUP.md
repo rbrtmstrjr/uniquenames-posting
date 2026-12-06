@@ -226,6 +226,9 @@ morning one between 8 and 10 AM and the afternoon one between 1 and 2 PM (random
 (hands, feet, faces, too much skin, split frames, look-alikes); bad cards are remade. Nothing is scheduled unchecked.
 Each post checks at most 60 saved names at a time (a random pick when there are more). A name Autopilot skipped shows
 why on the Names page (Skip); if you bring it back, Autopilot never skips it again.
+Posts are mostly two-word names (like "Sage Lily"); about 1 post in 4 uses single names, picked by the day and slot
+(the Autopilot page shows "Two-word" or "Single" for each post). When there are too few two-word names, Autopilot
+tries single names for that post before holding it.
 Spec: `docs/superpowers/specs/2026-11-20-autopilot-design.md`.
 
 1. Facebook posting must already work (the section above).

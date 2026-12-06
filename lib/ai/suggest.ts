@@ -193,9 +193,10 @@ export async function suggestForLetter(i: SuggestLetterInput & { allNames: strin
   const ai = await suggestLetterNames({ ...i, choices });
   if (!ai.ok) return { ok: false, error: ai.error };
   if (!usGateOn()) return { ok: true, result: filterLetterSuggestions(ai.data, i.allNames, { letter: i.letter, want: i.count, style: i.style }, i.gender) };
+  // Unique Names wants common and modern names: very common names are normal names here (Name Nest keeps the rule).
   // Unique Names: only names parents in the US actually give (SSA rank); the others count as invalid. The gate runs
   // before the cap, so the over-ask absorbs the drops; the names past `count` count as more than wanted (offLetter).
-  const r = filterLetterSuggestions(ai.data, i.allNames, { letter: i.letter, want: ai.data.length, style: i.style }, i.gender);
+  const r = filterLetterSuggestions(ai.data, i.allNames, { letter: i.letter, want: ai.data.length, style: i.style }, i.gender, { allowCommon: usGateOn() });
   const us = keepUsNames(r.fresh, i.gender, { style: i.style, letter: i.letter });
   const fresh = us.kept.slice(0, i.count);
   return { ok: true, result: { ...r, fresh, invalid: r.invalid + us.dropped, offLetter: r.offLetter + us.kept.length - fresh.length } };

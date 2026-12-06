@@ -2,7 +2,7 @@
 // 2) finish posts whose cards all passed (look-alike, then schedule or hold), 3) plan the next post when there is room,
 // 4) finish the run. Errors that need the owner (Claude credits or key, Facebook key) pause the run.
 import type { ActionResult } from "@/lib/actions/result";
-import type { AutopilotEvent, AutopilotEventKind, AutopilotItemRow, AutopilotRunRow, AutopilotRunStatus, CardRow } from "@/lib/db/types";
+import type { AutopilotEvent, AutopilotEventKind, AutopilotItemRow, AutopilotRunRow, AutopilotRunStatus, CardRow, NameStyle } from "@/lib/db/types";
 import type { CreatePostInput } from "@/lib/posts/create";
 import type { PublishResult } from "@/lib/facebook/publish";
 import { CARD_CHANGED_AFTER_CHECK, manilaLabel } from "@/lib/facebook/schedule";
@@ -11,12 +11,12 @@ import type { JudgeResult, Usage } from "./claude-judge";
 import type { NamesOutcome } from "./names-step";
 import type { AutopilotRepo } from "./repo";
 import { PROBLEM_LABEL, type PhotoVerdict } from "./photo-problems";
-import { MIN_PASSED_NAME_CARDS, dayLabel, labelText } from "./plan";
+import { MIN_PASSED_NAME_CARDS, dayLabel, labelText, styleFor } from "./plan";
 import { parseNameThemes } from "./name-themes";
 
 export interface EngineDeps {
   repo: AutopilotRepo;
-  pickNames: (item: AutopilotItemRow, hint: string | null, deadline?: number) => Promise<NamesOutcome>;
+  pickNames: (item: AutopilotItemRow & { style: NameStyle }, hint: string | null, deadline?: number) => Promise<NamesOutcome>;
   createPost: (input: CreatePostInput) => Promise<ActionResult<{ postId: string }>>;
   schedule: (postId: string, at: string) => Promise<PublishResult>;
   remake: (card: CardRow, extra: Partial<CardRow>) => Promise<boolean>;
@@ -374,11 +374,18 @@ class Tick {
     const hint = next.name_theme
       ? parseNameThemes(settings.autopilot_name_themes).find((t) => t.title.toLowerCase() === next.name_theme!.toLowerCase())?.hint ?? null
       : null;
-    const names = await this.d.pickNames(next, hint, this.start + TICK_BUDGET_MS);
-    this.addUsage(names.usage);
-    for (const n of names.added) this.event("name_added", `${n} added (${itemLabel(next)}).`);
-    for (const s of names.skipped) this.event("name_skipped", `${s.name} skipped: ${s.why}.`);
-    for (const text of names.notes ?? []) this.event("run", text);
+    const pick = async (style: NameStyle) => {
+      const out = await this.d.pickNames({ ...next, style }, hint, this.start + TICK_BUDGET_MS);
+      this.addUsage(out.usage);
+      for (const n of out.added) this.event("name_added", `${n} added (${itemLabel(next)}).`);
+      for (const s of out.skipped) this.event("name_skipped", `${s.name} skipped: ${s.why}.`);
+      for (const text of out.notes ?? []) this.event("run", text);
+      return out;
+    };
+    const style = styleFor(next.day, next.slot);
+    let names = await pick(style);
+    // Too few two-word names: try single names (the post is then a single post) before holding it.
+    if (style === "two-word" && names.kind === "hold") names = await pick("single");
     if (names.kind === "stop") throw new Pause(`${names.error} Fix it, then press Resume.`);
     if (names.kind === "hold") { await this.hold(next, names.why); return; }
     if (names.kind === "retry") {
@@ -388,7 +395,7 @@ class Tick {
     }
     if (await this.stopped()) return;
     const created = await this.d.createPost({
-      gender: next.gender, style: "single", count: null, postDate: next.day, requestId: next.id, subjectAge: "random",
+      gender: next.gender, style: names.style, count: null, postDate: next.day, requestId: next.id, subjectAge: "random",
       ...(next.letter ? { letter: next.letter } : {}), nameIds: names.nameIds,
       nameTheme: next.name_theme ? { title: next.name_theme, hint } : null,
     });

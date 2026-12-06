@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Gender, PostRow, SettingsRow } from "@/lib/db/types";
+import type { NameStyle } from "@/lib/db/types";
 import { dayLabel, firstDay, labelText, lastFacebook, planProblems, planRun, type Label, type PlannedItem } from "./plan";
 import { parseNameThemes } from "./name-themes";
 import { usLetterOk } from "@/lib/names/us-list";
@@ -8,7 +9,7 @@ import { usLetterOk } from "@/lib/names/us-list";
 export const NEEDS_022 = "Autopilot needs a database update first: run supabase/migrations/022_autopilot.sql in Supabase.";
 export const missing022 = (e: { message: string; code?: string }) => e.code === "PGRST204" || e.code === "42703" || e.code === "42P01" || e.code === "PGRST205" || /schema cache|does not exist/i.test(e.message);
 
-export interface RunPreview { range: string; posts: number; days: { day: string; dayLabel: string; label: string }[]; problems: string[] }
+export interface RunPreview { range: string; posts: number; days: { day: string; dayLabel: string; label: string; styles: NameStyle[] }[]; problems: string[] }
 
 /**
  * The label of the latest held Autopilot item later than the last Facebook post (`after`; any held item when there is
@@ -43,7 +44,8 @@ export async function preparePlan(sb: SupabaseClient, days: number, rng: () => n
     minImages: s.min_images, maxImages: s.max_images, rng, letterOk: usLetterOk }); // Unique Names skips letters short of US names
   const left: Record<Gender, number> = { boy: 0, girl: 0 };
   for (const t of (themes.data ?? []) as { gender: Gender }[]) left[t.gender]++;
-  const dayList = [...new Set(items.map((i) => i.day))].map((day) => ({ day, dayLabel: dayLabel(day), label: labelText(items.find((i) => i.day === day)!) }));
+  const dayList = [...new Set(items.map((i) => i.day))].map((day) => ({ day, dayLabel: dayLabel(day), label: labelText(items.find((i) => i.day === day)!),
+    styles: items.filter((i) => i.day === day).map((i) => i.style) }));
   const preview: RunPreview = {
     range: dayList.length > 1 ? `${dayList[0].dayLabel} – ${dayList.at(-1)!.dayLabel}` : dayList[0]?.dayLabel ?? "",
     posts: items.length, days: dayList, problems: planProblems(items, left, now),

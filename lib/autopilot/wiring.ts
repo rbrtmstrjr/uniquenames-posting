@@ -15,15 +15,16 @@ import { supabaseRepo } from "./repo";
 /** AI name ideas for a post: the By letter suggestions, or the name suggestions with the theme as the wish. */
 const suggest: NamesDeps["suggest"] = async (i) => {
   if (i.target.kind === "letter") {
-    const r = await suggestForLetter({ gender: i.gender, style: "single", letter: i.target.letter, count: i.want, existing: i.existing, allNames: i.allNames });
+    const r = await suggestForLetter({ gender: i.gender, style: i.style, letter: i.target.letter, count: i.want, existing: i.existing, allNames: i.allNames });
     return r.ok ? { ok: true, names: r.result.fresh.map((n) => ({ name: n.name, meaning: n.meaning })) } : { ok: false, error: r.error };
   }
   const vibe = `${i.target.title} baby names${i.target.hint ? ` (${i.target.hint})` : ""}`.slice(0, VIBE_MAX);
   // Unique Names: the AI picks from the US names not yet in the library (the US gate below stays the guarantee).
-  const choices = usGateOn() ? usCandidates(i.gender, { exclude: i.allNames }) : undefined;
-  const r = await suggestNames({ gender: i.gender, style: "single", count: Math.min(Math.max(i.want, NAME_COUNT.min), NAME_COUNT.max), vibe, existing: i.existing, choices });
+  // The list is of single names, so two-word posts get no choices (isUsTwoWord gates them below).
+  const choices = i.style === "single" && usGateOn() ? usCandidates(i.gender, { exclude: i.allNames }) : undefined;
+  const r = await suggestNames({ gender: i.gender, style: i.style, count: Math.min(Math.max(i.want, NAME_COUNT.min), NAME_COUNT.max), vibe, existing: i.existing, choices });
   if (!r.ok) return { ok: false, error: r.error };
-  return { ok: true, names: keepUsNames(filterNameSuggestions(r.data, i.allNames, "single").fresh, i.gender, { style: "single" }).kept.map((n) => ({ name: n.name, meaning: n.meaning })) };
+  return { ok: true, names: keepUsNames(filterNameSuggestions(r.data, i.allNames, i.style).fresh, i.gender, { style: i.style }).kept.map((n) => ({ name: n.name, meaning: n.meaning })) };
 };
 
 /** The engine's real dependencies, on the service-role client. */

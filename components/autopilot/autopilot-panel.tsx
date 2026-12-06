@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Play, RotateCw, Square } from "lucide-react";
-import type { AutopilotItemRow, AutopilotItemState, AutopilotRunRow } from "@/lib/db/types";
+import type { AutopilotItemRow, AutopilotItemState, AutopilotRunRow, NameStyle } from "@/lib/db/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,7 +12,7 @@ import { Panel } from "@/components/ui/panel";
 import { callAction } from "@/lib/actions/call";
 import { previewAutopilotAction, resumeAutopilotAction, startAutopilotAction, stopAutopilotAction, type RunPreview } from "@/lib/actions/autopilot";
 import type { CardStats } from "@/lib/data/autopilot";
-import { MAX_DAYS, dayLabel, labelText } from "@/lib/autopilot/plan";
+import { MAX_DAYS, dayLabel, labelText, styleFor } from "@/lib/autopilot/plan";
 import { summarize } from "@/lib/autopilot/summary";
 
 const ACTIVE = new Set(["running", "waiting", "paused"]);
@@ -26,6 +26,8 @@ function progress(state: AutopilotItemState, st: CardStats | undefined): string 
   return "";
 }
 const TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+
+const styleText = (s: NameStyle) => (s === "single" ? "Single" : "Two-word");
 
 export function AutopilotPanel({ run, items, stats }: { run: AutopilotRunRow | null; items: AutopilotItemRow[]; stats: Record<string, CardStats> }) {
   const router = useRouter();
@@ -74,7 +76,7 @@ function StartView({ last, items }: { last: AutopilotRunRow | null; items: Autop
           {error ? <p className="text-sm text-bad" role="status">{error}</p> : !preview ? <p className="text-sm text-muted">Planning…</p> : (
             <div className="space-y-2 text-sm text-ink">
               <p><span className="font-semibold">{preview.range}</span> · {preview.posts} posts · one boy and one girl a day, between 8 and 10 AM and between 1 and 2 PM</p>
-              <ul className="flex flex-wrap gap-1.5">{preview.days.map((d) => <li key={d.day}><Badge>{d.dayLabel}: {d.label}</Badge></li>)}</ul>
+              <ul className="flex flex-wrap gap-1.5">{preview.days.map((d) => <li key={d.day}><Badge>{d.dayLabel}: {d.label}{d.styles?.length ? ` · ${d.styles.map(styleText).join(" + ")}` : ""}</Badge></li>)}</ul>
               {preview.problems.map((p) => <p key={p} className="text-xs text-warn-text">{p}</p>)}
             </div>
           )}
@@ -142,6 +144,7 @@ function RunView({ run, items, stats }: { run: AutopilotRunRow; items: Autopilot
                       <li key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="w-20 shrink-0 tabular-nums text-muted">{TIME.format(new Date(i.scheduled_for))}</span>
                         <span className="font-semibold capitalize text-ink">{i.gender}</span>
+                        <span className="text-xs text-muted">{styleText(styleFor(i.day, i.slot))}</span>
                         <Badge tone={STATE_TONE[i.state]}>{STATE_TEXT[i.state]}{progress(i.state, st)}</Badge>
                         {st && st.remade > 0 && <span className="text-xs text-muted">{st.remade} remade</span>}
                         {i.post_id && <Link href={`/posts/${i.post_id}`} className="text-xs font-semibold text-accent underline-offset-2 hover:underline">Open post</Link>}

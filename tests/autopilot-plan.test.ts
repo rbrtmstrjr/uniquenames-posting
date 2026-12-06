@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AFTERNOON, MIN_GOOD_NAMES, MORNING, addDays, dayLabel, firstDay, labelText, lastFacebook, manilaDay, nextLabel, planProblems, planRun,
+  AFTERNOON, MIN_GOOD_NAMES, MORNING, addDays, dayLabel, firstDay, labelText, lastFacebook, manilaDay, nextLabel, planProblems, planRun, styleFor,
 } from "@/lib/autopilot/plan";
 import { seededRandom } from "@/lib/planner/random";
 
@@ -118,5 +118,24 @@ describe("planProblems", () => {
     expect(planProblems(far, { boy: 9, girl: 9 }, now)).toEqual(["Facebook schedules up to 29 days ahead: the posts after Sat, Dec 19, 11:00 AM would be held. Pick fewer days."]);
     // Without a clock (older callers) only the theme check runs.
     expect(planProblems(far, { boy: 9, girl: 9 })).toEqual([]);
+  });
+});
+
+describe("styleFor", () => {
+  const pairs = Array.from({ length: 200 }, (_, k) => addDays("2026-12-01", k)).flatMap((day) => (["morning", "afternoon"] as const).map((slot) => ({ day, slot })));
+  it("is deterministic", () => {
+    expect(styleFor("2026-12-07", "morning")).toBe(styleFor("2026-12-07", "morning"));
+    expect(pairs.slice(0, 20).map((p) => styleFor(p.day, p.slot))).toEqual(pairs.slice(0, 20).map((p) => styleFor(p.day, p.slot)));
+  });
+  it("gives single to about 1 post in 4 (20-30% of 400 day/slot pairs), two-word to the rest", () => {
+    const single = pairs.filter((p) => styleFor(p.day, p.slot) === "single").length;
+    expect(pairs).toHaveLength(400);
+    expect(single / 400).toBeGreaterThanOrEqual(0.2);
+    expect(single / 400).toBeLessThanOrEqual(0.3);
+    expect(new Set(pairs.map((p) => styleFor(p.day, p.slot)))).toEqual(new Set(["single", "two-word"]));
+  });
+  it("planRun items carry it", () => {
+    const items = planRun({ firstDay: "2026-11-21", days: 7, last: null, themes: THEMES, minImages: 6, maxImages: 26, rng: seededRandom(3) });
+    expect(items.every((i) => i.style === styleFor(i.day, i.slot))).toBe(true);
   });
 });

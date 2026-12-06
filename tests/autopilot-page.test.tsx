@@ -55,6 +55,21 @@ describe("Autopilot page", () => {
     expect(actions.stopAutopilotAction).toHaveBeenCalledWith("r");
   });
 
+  it("each planned post shows Two-word or Single (the same rule the engine uses)", async () => {
+    const { styleFor } = await import("@/lib/autopilot/plan");
+    render(<AutopilotPanel run={run()} items={[item({ id: "a" }), item({ id: "b", slot: "afternoon", gender: "boy", scheduled_for: "2026-11-21T05:12:00Z" })]} stats={{}} />);
+    const word = (s: string) => (s === "single" ? "Single" : "Two-word");
+    const list = screen.getAllByRole("listitem").filter((li) => /8:47 AM|1:12 PM/.test(li.textContent ?? ""));
+    expect(list[0].textContent).toContain(word(styleFor("2026-11-21", "morning")));
+    expect(list[1].textContent).toContain(word(styleFor("2026-11-21", "afternoon")));
+  });
+
+  it("the preview shows each day's styles", async () => {
+    actions.previewAutopilotAction.mockResolvedValueOnce({ ok: true, preview: { range: "Sat, Nov 21", posts: 2, days: [{ day: "2026-11-21", dayLabel: "Sat, Nov 21", label: "Letter S", styles: ["two-word", "single"] }], problems: [] } } as never);
+    await act(async () => { render(<AutopilotPanel run={null} items={[]} stats={{}} />); });
+    expect(screen.getByText(/Letter S · Two-word \+ Single/)).toBeTruthy();
+  });
+
   it("a paused run shows why and offers Resume", async () => {
     render(<AutopilotPanel run={run({ status: "paused", message: "Your Claude credits have run out. Fix it, then press Resume." })} items={[item({})]} stats={{}} />);
     expect(screen.getByRole("alert").textContent).toMatch(/credits have run out/);

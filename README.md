@@ -67,6 +67,7 @@ Design: `docs/superpowers/specs/2026-11-04-facebook-posting-design.md`; research
   top-100 names): "N names aren't US names. M skipped names can come back. Apply?". Skipped names show "Not a US name" and can be brought back (Use again); a name
   you bring back is not skipped again.
 - Skipped names stay in the names PDF and the shop count: they only stop being used in posts.
+- Autopilot posts are mostly two-word names, single names on about 1 post in 4, and single as a fallback when two-word names run short.
 - Autopilot skips letters that are short of US names (girls' Q and U today) and goes on to the next letter or theme.
 - Each single name on the Names page shows its US rank ("US #172", "US #5") or "Not on the US list".
 - Bulk undo, if ever needed: in the Supabase SQL Editor run

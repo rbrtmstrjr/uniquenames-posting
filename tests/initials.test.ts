@@ -84,6 +84,19 @@ describe("initials helpers", () => {
   });
 });
 
+describe("filterInitialsCombos allowCommon", () => {
+  const cand = { name: "Olivia Rose", gender: "girl", meaning: "olive tree and rose", part1_meaning: "olive tree", part2_meaning: "rose" };
+  it("very common parts are normal names when allowed, relaxed otherwise", () => {
+    const strict = filterInitialsCombos([cand], [], { initials: "OR", want: 5, unique: true }, "girl");
+    expect(strict.fresh).toEqual([]);
+    expect(strict.common).toBe(1);
+    const ok = filterInitialsCombos([cand], [], { initials: "OR", want: 5, unique: true, allowCommon: true }, "girl");
+    expect(ok.fresh.map((n) => n.name)).toEqual(["Olivia Rose"]);
+    expect(ok.common).toBe(0);
+    expect(ok.relaxed).toEqual([]);
+  });
+});
+
 describe("filterInitialsCombos", () => {
   // [name, card meaning, first name's meaning, middle name's meaning]
   const cand = (name: string, meaning: string, p1: string, p2: string, o: Record<string, string> = {}) => ({ name, meaning, gender: "boy", part1_meaning: p1, part2_meaning: p2, ...o });

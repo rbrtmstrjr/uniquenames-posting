@@ -161,9 +161,10 @@ export interface LetterFilterResult extends FilterResult<LetterSuggestion> {
  * against every name in the database and earlier in the batch, case-insensitive), then out go very common
  * names, non-names, the other gender's names and unkind meanings; of the rest, names that start with the
  * letter (a two-word name: its first name), at most `want`, in Gemini's order (it lists the best first).
+ * `allowCommon` (Unique Names, owner 2026-12-06: common and modern names): very common names count as normal names.
  * For a two-word name the common check reads the first name; the gender and non-name checks read both words.
  */
-export function filterLetterSuggestions(cands: LetterCandidate[], existing: Iterable<string>, need: { letter: string; want: number; style: NameStyle }, gender: Gender): LetterFilterResult {
+export function filterLetterSuggestions(cands: LetterCandidate[], existing: Iterable<string>, need: { letter: string; want: number; style: NameStyle }, gender: Gender, o: { allowCommon?: boolean } = {}): LetterFilterResult {
   const said = new Map(cands.map((c) => [typeof c?.name === "string" ? nameKey(c.name) : "", typeof c?.gender === "string" ? c.gender.trim().toLowerCase() : ""]));
   const other = gender === "boy" ? "girl" : "boy";
   const { fresh, duplicates, invalid: bad } = filterNameSuggestions(cands, existing, need.style);
@@ -174,7 +175,7 @@ export function filterLetterSuggestions(cands: LetterCandidate[], existing: Iter
   for (const s of fresh) {
     const words = s.name.split(" ");
     if (HEDGE.test(s.meaning)) { invalid++; continue; }
-    if (isCommonName(words[0], gender) || words.some(notAGivenName)) { blocked++; continue; }
+    if ((!o.allowCommon && isCommonName(words[0], gender)) || words.some(notAGivenName)) { blocked++; continue; }
     if (said.get(nameKey(s.name)) === other || words.some((w) => otherGenderName(w, gender))) { wrongGender++; continue; }
     if (negativeMeaning(s.meaning)) { negative++; continue; }
     if (letterOf(s.name) !== need.letter || left <= 0) { offLetter++; continue; }
@@ -222,6 +223,8 @@ export interface InitialsFilterOptions {
   want: number;
   /** Unique names (Unique Names): very common names go to `relaxed` for BOTH parts, except a rare initial's part. */
   unique?: boolean;
+  /** Very common names count as normal names: none is moved to `relaxed` (Unique Names, common and modern names). */
+  allowCommon?: boolean;
   /** The owner's own meanings of single names (lowercase name → meaning): a part found here uses this meaning. */
   knownParts?: Map<string, string>;
 }
@@ -242,7 +245,7 @@ export function filterInitialsCombos(cands: InitialsCandidate[], existing: Itera
   const { fresh, duplicates, invalid: bad } = filterNameSuggestions(list, existing, "two-word", INITIALS_MEANING_MAX_WORDS);
   const r: InitialsFilterResult = { fresh: [], duplicates, invalid: bad, offInitials: 0, blocked: 0, common: 0, wrongGender: 0, negative: 0, ungrounded: 0, stiff: 0, stiffNames: [], relaxed: [] };
   const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase().replace(/[.!]+$/, "") : "");
-  const strictPart = o.initials.split("").map((l) => !!o.unique && !(RARE_INITIALS as readonly string[]).includes(l));
+  const strictPart = o.initials.split("").map((l) => !!o.unique && !o.allowCommon && !(RARE_INITIALS as readonly string[]).includes(l));
   type Ok = InitialsSuggestion & { commonParts: boolean[] };
   const passed: Ok[] = [];
   for (const s of fresh) {

@@ -2,7 +2,7 @@
 // implementation for the tick route (service-role client). Every method throws on a database error; the engine turns
 // that into a logged event and tries again on the next tick.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AutopilotItemRow, AutopilotRunRow, AutopilotRunStatus, CardRow, FacebookState, Gender, NameRow, SettingsRow, WorkerStatusRow } from "@/lib/db/types";
+import type { AutopilotItemRow, AutopilotRunRow, AutopilotRunStatus, CardRow, FacebookState, Gender, NameRow, NameStyle, SettingsRow, WorkerStatusRow } from "@/lib/db/types";
 import { workerHealth, type WorkerHealth } from "@/lib/status/worker-health";
 
 /** `autopilot_note`: why Autopilot once skipped it; on an available name it means the owner brought it back. */
@@ -35,7 +35,7 @@ export interface AutopilotRepo {
   allNames(): Promise<RepoName[]>;
   skipName(id: string, note: string): Promise<void>;
   setMeaning(id: string, meaning: string): Promise<void>;
-  addNames(rows: { name: string; meaning: string; gender: Gender }[]): Promise<{ id: string; name: string }[]>;
+  addNames(rows: { name: string; meaning: string; gender: Gender; style: NameStyle }[]): Promise<{ id: string; name: string }[]>;
 }
 
 const PAGE = 1000;
@@ -117,7 +117,7 @@ export function supabaseRepo(sb: SupabaseClient): AutopilotRepo {
     async setMeaning(id, meaning) { must(await sb.from("names").update({ meaning }).eq("id", id).select("id"), "fix a meaning"); },
     async addNames(rows) {
       if (!rows.length) return [];
-      const full = rows.map((r) => ({ name: r.name, meaning: r.meaning, gender: r.gender, style: "single" as const, status: "available" as const }));
+      const full = rows.map((r) => ({ name: r.name, meaning: r.meaning, gender: r.gender, style: r.style, status: "available" as const }));
       const { data, error } = await sb.from("names").insert(full).select("id, name");
       if (!error) return (data ?? []) as { id: string; name: string }[];
       if (error.code !== "23505") throw new Error(`Could not add names: ${error.message}`);

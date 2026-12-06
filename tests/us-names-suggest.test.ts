@@ -109,7 +109,7 @@ describe("the AI picks from the US list (Unique Names)", () => {
 
     await autopilotDeps(fakeSupabase(() => ({ data: null })).client as never).pickNames({} as never, null);
     const deps = (pickNames.mock.calls.at(-1) as unknown as unknown[])[0] as { suggest: (i: unknown) => Promise<unknown> };
-    await deps.suggest({ gender: "girl", target: { kind: "theme", title: "Garden", hint: null }, want: 8, allNames: ["Willa"], existing: ["Willa"] });
+    await deps.suggest({ gender: "girl", style: "single", target: { kind: "theme", title: "Garden", hint: null }, want: 8, allNames: ["Willa"], existing: ["Willa"] });
     expect(offeredIn(promptOf(3))).toHaveLength(300);
     expect(offeredIn(promptOf(3))).not.toContain("Willa");
   });
@@ -152,6 +152,19 @@ describe("suggestForLetter", () => {
     expect(r.result.fresh.map((n) => n.name)).toEqual(["Vivienne", "Vienna"]);
     expect(r.result.invalid).toBe(2); // Vikram, Vedika: not US names
     expect(r.result.offLetter).toBe(1); // Vera: more than wanted
+  });
+});
+
+describe("allowCommon on Unique Names", () => {
+  it("suggestForLetter keeps a very common US name (Olivia) now", async () => {
+    generateJson.mockResolvedValueOnce({ ok: true, data: [{ name: "Olivia", origin: "Latin", gender: "girl", meaning: "the olive tree" }] });
+    const r = await suggestForLetter({ gender: "girl", style: "single", letter: "O", count: 3, existing: [], allNames: [] });
+    expect(r.ok && r.result.fresh.map((n) => n.name)).toEqual(["Olivia"]);
+  });
+  it("suggestForInitials keeps very common parts in fresh", async () => {
+    generateJson.mockResolvedValueOnce({ ok: true, data: [{ name: "Olivia Rose", gender: "girl", meaning: "olive tree and rose", part1_meaning: "olive tree", part2_meaning: "rose" }] });
+    const r = await suggestForInitials({ gender: "girl", initials: "OR", want: 3, ask: 3, allNames: [], existing: [] });
+    expect(r.ok && r.result.fresh.map((n) => n.name)).toEqual(["Olivia Rose"]);
   });
 });
 
@@ -213,7 +226,7 @@ describe("Autopilot suggest (theme branch)", () => {
       { name: "Sakura", meaning: "cherry blossom tree" },
       { name: "Willa", meaning: "resolute protector" },
     ] });
-    const r = await deps.suggest({ gender: "girl", target: { kind: "theme", title: "Garden", hint: null }, want: 5, allNames: [], existing: [] });
+    const r = await deps.suggest({ gender: "girl", style: "single", target: { kind: "theme", title: "Garden", hint: null }, want: 5, allNames: [], existing: [] });
     expect(r.names?.map((n) => n.name)).toEqual(["Willa"]);
   });
 });

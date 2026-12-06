@@ -12,6 +12,7 @@ vi.mock("@/lib/posts/create", () => ({ createPostCore: vi.fn() }));
 vi.mock("@/lib/cards/remake", () => ({ remakeCard: vi.fn() }));
 vi.mock("@/lib/autopilot/judge-names", () => ({ judgeNames: vi.fn() }));
 vi.mock("@/lib/autopilot/judge-photos", () => ({ judgeCard: vi.fn(), judgeLookAlike: vi.fn() }));
+const { supabaseRepo } = await import("@/lib/autopilot/repo");
 const { autopilotDeps } = await import("@/lib/autopilot/wiring");
 
 const mk = (respond: Parameters<typeof fakeSupabase>[0] = () => ({ data: { caption: "Hello caption" } })) =>
@@ -49,10 +50,49 @@ describe("autopilotDeps", () => {
       { name: "Noah", meaning: "rest and comfort always" },
       { name: "Zephyr", meaning: "the soft west wind" },
     ] });
-    const r = await namesDeps.suggest({ gender: "boy", target: { kind: "theme", title: "Biblical", hint: null }, want: 10, allNames: ["Noah"], existing: [] });
+    const r = await namesDeps.suggest({ gender: "boy", style: "single", target: { kind: "theme", title: "Biblical", hint: null }, want: 10, allNames: ["Noah"], existing: [] });
     expect(r.ok).toBe(true);
     // Zephyr passes the Unique Names US gate only because the real US list has it (boys #1123); a list refresh may move it.
     expect(r.names?.map((n) => n.name)).toEqual(["Zephyr"]);
+  });
+});
+
+describe("suggest by style", () => {
+  const suggestOf = async () => {
+    await mk().pickNames({} as never, null);
+    return (pickNames.mock.calls[0] as unknown as unknown[])[0] as { suggest: (i: unknown) => Promise<{ ok: boolean; names?: { name: string }[] }> };
+  };
+  it("two-word theme suggestions: asked as two-word, no US choices, gated with isUsTwoWord", async () => {
+    const namesDeps = await suggestOf();
+    suggestNames.mockResolvedValue({ ok: true, data: [
+      { name: "Soren Lennox", meaning: "stern and elm tree" },
+      { name: "Soren Lumos", meaning: "stern and light" },
+    ] });
+    const r = await namesDeps.suggest({ gender: "boy", style: "two-word", target: { kind: "theme", title: "Garden", hint: null }, want: 5, allNames: [], existing: [] });
+    const arg = suggestNames.mock.calls.at(-1)![0] as { style: string; choices?: string[] };
+    expect(arg.style).toBe("two-word");
+    expect(arg.choices).toBeUndefined();
+    expect(r.names?.map((n) => n.name)).toEqual(["Soren Lennox"]);
+  });
+  it("single theme suggestions still get US choices; the letter branch passes the style", async () => {
+    const namesDeps = await suggestOf();
+    suggestNames.mockResolvedValue({ ok: true, data: [] });
+    await namesDeps.suggest({ gender: "girl", style: "single", target: { kind: "theme", title: "Garden", hint: null }, want: 5, allNames: [], existing: [] });
+    const arg = suggestNames.mock.calls.at(-1)![0] as { style: string; choices?: string[] };
+    expect(arg.style).toBe("single");
+    expect(arg.choices?.length).toBeGreaterThan(0);
+    suggestForLetter.mockResolvedValue({ ok: true, result: { fresh: [] } });
+    await namesDeps.suggest({ gender: "girl", style: "two-word", target: { kind: "letter", letter: "S" }, want: 5, allNames: [], existing: [] });
+    expect(suggestForLetter).toHaveBeenLastCalledWith(expect.objectContaining({ style: "two-word", letter: "S" }));
+  });
+});
+
+describe("supabaseRepo addNames", () => {
+  it("saves each name with its own style", async () => {
+    const fake = fakeSupabase(() => ({ data: [{ id: "1", name: "Sage Lily" }] }));
+    await supabaseRepo(fake.client as never).addNames([{ name: "Sage Lily", meaning: "wise lily", gender: "girl", style: "two-word" }]);
+    const ins = fake.queries[0].ops.find((o) => o[0] === "insert")![1] as { style: string }[];
+    expect(ins[0].style).toBe("two-word");
   });
 });
 

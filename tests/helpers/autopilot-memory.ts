@@ -45,7 +45,7 @@ export function memoryRepo(o: {
     async setMeaning(id, meaning) { db.meanings.push({ id, meaning }); const n = db.names.find((x) => x.id === id); if (n) n.meaning = meaning; },
     async addNames(rows) {
       return rows.map((r) => {
-        const row: RepoName = { id: `new-${db.nextId++}`, name: r.name, meaning: r.meaning, gender: r.gender, style: "single", status: "available", autopilot_note: null };
+        const row: RepoName = { id: `new-${db.nextId++}`, name: r.name, meaning: r.meaning, gender: r.gender, style: r.style, status: "available", autopilot_note: null };
         db.names.push(row);
         return { id: row.id, name: row.name };
       });

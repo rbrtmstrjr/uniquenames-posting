@@ -4,6 +4,7 @@ import { memoryRepo } from "./helpers/autopilot-memory";
 import { MAX_REMAKES, WAIT_COMFY, tick, type EngineDeps } from "@/lib/autopilot/engine";
 import { CARD_CHANGED_AFTER_CHECK } from "@/lib/facebook/schedule";
 import { runCost, summarize } from "@/lib/autopilot/summary";
+import { styleFor } from "@/lib/autopilot/plan";
 
 const NOW = Date.parse("2026-11-20T03:00:00Z");
 const run = (o: Partial<AutopilotRunRow> = {}): AutopilotRunRow => ({ id: "run1", status: "running", days: 1, first_day: "2026-11-21", message: null, events: [],
@@ -22,7 +23,7 @@ function setup(o: Parameters<typeof memoryRepo>[0] = {}, deps: Partial<EngineDep
   const m = memoryRepo({ runs: [run()], ...o });
   const d: EngineDeps = {
     repo: m.repo,
-    pickNames: vi.fn(async () => ({ kind: "ok" as const, nameIds: Array.from({ length: 10 }, (_, i) => `n${i}`), usage, added: ["Saria"], skipped: [{ name: "Sqig", why: "made up" }] })),
+    pickNames: vi.fn(async () => ({ kind: "ok" as const, nameIds: Array.from({ length: 10 }, (_, i) => `n${i}`), usage, added: ["Saria"], skipped: [{ name: "Sqig", why: "made up" }], style: "single" as const })),
     createPost: vi.fn(async () => ({ ok: true as const, postId: "p1" })),
     schedule: vi.fn(async () => ({ ok: true as const, state: "scheduled" as const, permalink: null, scheduledFor: "x" })),
     remake: vi.fn(async (c: CardRow, extra: Partial<CardRow>) => { Object.assign(m.db.cards.find((x) => x.id === c.id)!, { ...extra, status: "queued" }); return true; }),
@@ -54,9 +55,43 @@ describe("tick", () => {
     expect(m.db.runs[0].tick_until).toBeNull();
   });
 
+  it("a two-word post: asks for two-word names and creates a two-word post", async () => {
+    const day = Array.from({ length: 30 }, (_, k) => `2026-11-${String(k + 1).padStart(2, "0")}`).find((x) => styleFor(x, "morning") === "two-word")!;
+    const pick = vi.fn(async (it: { style: string }) => ({ kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], style: it.style as "two-word" | "single" }));
+    const { d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never });
+    await tick(d);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(pick).toHaveBeenCalledWith(expect.objectContaining({ id: "i1", style: "two-word" }), null, expect.any(Number));
+    expect(d.createPost).toHaveBeenCalledWith(expect.objectContaining({ style: "two-word", postDate: day }));
+  });
+
+  it("a two-word post with only 5 two-word names falls back to single names and makes a single post", async () => {
+    const day = Array.from({ length: 30 }, (_, k) => `2026-11-${String(k + 1).padStart(2, "0")}`).find((x) => styleFor(x, "morning") === "two-word")!;
+    const pick = vi.fn(async (it: { style: string }) => it.style === "two-word"
+      ? { kind: "hold" as const, why: "Only 5 good girl names for letter S (8 needed).", usage, added: ["Sia Rose"], skipped: [] }
+      : { kind: "ok" as const, nameIds: Array.from({ length: 9 }, (_, i) => `n${i}`), usage, added: [], skipped: [], style: "single" as const });
+    const { m, d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never });
+    await tick(d);
+    expect(pick.mock.calls.map((c) => c[0].style)).toEqual(["two-word", "single"]);
+    expect(d.createPost).toHaveBeenCalledWith(expect.objectContaining({ style: "single" }));
+    expect(m.db.items[0]).toMatchObject({ state: "making" });
+    expect(m.db.runs[0].input_tokens).toBe(2000); // both tries are paid for
+    expect(m.db.runs[0].events.map((e) => e.text).join("|")).toMatch(/Sia Rose added/);
+  });
+
+  it("a two-word post is held only when the single fallback is short too", async () => {
+    const day = Array.from({ length: 30 }, (_, k) => `2026-11-${String(k + 1).padStart(2, "0")}`).find((x) => styleFor(x, "morning") === "two-word")!;
+    const pick = vi.fn(async () => ({ kind: "hold" as const, why: "Only 3 good girl names", usage, added: [], skipped: [] }));
+    const { m, d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never });
+    await tick(d);
+    expect(pick).toHaveBeenCalledTimes(2);
+    expect(m.db.items[0]).toMatchObject({ state: "held", note: "Only 3 good girl names" });
+    expect(d.createPost).not.toHaveBeenCalled();
+  });
+
   it("the names step's notes (meanings fixed, skips held back) are logged as run events", async () => {
     const notes = ["Meaning fixed for Selah: pause → a pause to reflect", "Autopilot left 5 names alone that it would have skipped: please look at them (A, B, C, D, E)."];
-    const { m, d } = setup({ items: [item("i1")] }, { pickNames: vi.fn(async () => ({ kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], notes })) });
+    const { m, d } = setup({ items: [item("i1")] }, { pickNames: vi.fn(async () => ({ kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], notes, style: "single" as const })) });
     await tick(d);
     expect(m.db.runs[0].events.filter((e) => e.kind === "run").map((e) => e.text)).toEqual(notes);
   });
@@ -310,7 +345,7 @@ describe("tick", () => {
 
   it("Stop pressed while names are picked: the post is not made", async () => {
     const st = setup({ items: [item("i1")] });
-    st.d.pickNames = vi.fn(async () => { st.m.db.runs[0].status = "stopped"; return { kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [] }; });
+    st.d.pickNames = vi.fn(async () => { st.m.db.runs[0].status = "stopped"; return { kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], style: "single" as const }; });
     expect(await tick(st.d)).toEqual({ ran: true, status: "stopped" });
     expect(st.d.createPost).not.toHaveBeenCalled();
   });
