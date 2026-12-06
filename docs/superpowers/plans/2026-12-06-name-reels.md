@@ -461,8 +461,11 @@ class ReelSteps:
     - upload the MP4 to `video/...`;
     - update the reel with `video_path`, `video_seconds`, `pc_path`, `status = 'ready'`, `attempts = 0`,
       `claimed_at = null`, `error = null`.
-  - **On a `JobError`:** update the reel with `status = 'attention'`, `error = message[:300]`, `claimed_at = null`.
-    Any other exception gets the plain "Something went wrong on your PC: …" (as cards do).
+  - **On any failure** (a `JobError` message, or the plain "Something went wrong on your PC: …" as cards do):
+    - `reel.attempts < 3` (the claim already counted this try): update with `error = message[:300]` and
+      `claimed_at = null`. The status stays `making`, so the next poll tries again;
+    - `attempts >= 3`: update with `status = 'attention'`, `error = message[:300]`, `claimed_at = null`;
+    - **Try again** resets `attempts` to 0.
 - **`cleanup_due`** runs at most once an hour from the idle path in `Runner`:
   - select reels with `video_path` not null, `files_removed_at` null, `fb_state` in (`published`, `scheduled`) and
     `fb_attempt_at` older than 2 days;
@@ -477,7 +480,7 @@ class ReelSteps:
   - voice skips nothing and voices every slide given;
   - the missing key and voice messages;
   - `say_as` is never drawn (render passes `slide.name`);
-  - `JobError` sets attention;
+  - a failure on tries 1–2 keeps the reel making with the error, and the 3rd sets attention;
   - the cleanup selects and removes the right paths, keeps the hook photo, and runs at most hourly;
   - `test_jobs`: `kind 'reel'` is routed to `ReelSteps.run`, and an unknown kind is still logged and skipped;
   - `test_one_claim`: unchanged arguments;
