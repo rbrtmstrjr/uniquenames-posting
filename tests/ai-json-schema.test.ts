@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { toClaudeSchema } from "@/lib/ai/json-schema";
-import { schemaFor } from "@/lib/ai/reel-script";
 import { CAPTION_SCHEMA } from "@/lib/ai/caption-core";
 import type { GeminiSchema } from "@/lib/ai/gemini";
 
@@ -73,18 +72,32 @@ describe("toClaudeSchema", () => {
     expect(JSON.stringify(g)).toBe(before);
   });
 
-  it.each(["crayon", "redthread", "knitted"])("converts the real reel-script schema (%s)", (theme) => {
-    const g = schemaFor(theme);
-    const s = toClaudeSchema(g) as Json;
+  it("a nested schema: every object closed with every property required, only allowed keywords, no Gemini type names", () => {
+    const s = toClaudeSchema({
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING" },
+        items: {
+          type: "ARRAY", minItems: 1, maxItems: 9,
+          items: {
+            type: "OBJECT",
+            properties: { text: { type: "STRING" }, note: { type: "STRING", nullable: true }, kind: { type: "STRING", enum: ["a", "b"] }, on: { type: "BOOLEAN" } },
+            required: ["text", "kind", "on"],
+          },
+        },
+        meta: { type: "OBJECT", nullable: true, properties: { n: { type: "INTEGER" } }, required: ["n"] },
+      },
+      required: ["title", "items"],
+    }) as Json;
     for (const o of objects(s)) {
       expect(o.additionalProperties).toBe(false);
       expect([...(o.required as string[])].sort()).toEqual(Object.keys(o.properties as Json).sort());
     }
     for (const k of keywords(s)) expect(ALLOWED.has(k), k).toBe(true);
-    const scene = ((s.properties as Record<string, Json>).scenes.items as Json).properties as Record<string, Json>;
-    expect(scene.on_screen.type).toEqual(["string", "null"]);
-    expect(scene.time_jump.type).toBe("boolean");
-    expect(scene.beat.enum).toEqual(["hook", "build", "turn", "close"]);
+    const item = ((s.properties as Record<string, Json>).items.items as Json).properties as Record<string, Json>;
+    expect(item.note.type).toEqual(["string", "null"]);
+    expect(item.on.type).toBe("boolean");
+    expect(item.kind.enum).toEqual(["a", "b"]);
     expect(JSON.stringify(s)).not.toMatch(/"(?:OBJECT|ARRAY|STRING|INTEGER|NUMBER|BOOLEAN)"/);
   });
 

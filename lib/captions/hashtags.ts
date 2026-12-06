@@ -2,7 +2,7 @@ import type { Gender } from "@/lib/db/types";
 import { sharedPack } from "@/packs/shared";
 
 /**
- * Hashtags per post / reel (migration 009). Facebook asks for fewer than 5 hashtags and demotes
+ * Hashtags per post (migration 009). Facebook asks for fewer than 5 hashtags and demotes
  * repetitive content, so a post gets the owner's "always" tags + 1–2 tags for its theme + 1 tag
  * rotated from the pool (least recently used), at most 4, and never the exact set of one of the
  * last 10 posts. Pure: shared by the server actions and the Settings form.
@@ -15,7 +15,7 @@ export const TAG_MAX_LEN = 24;
 export const ALWAYS_MAX = 2;
 export const POOL_MIN = 3;
 export const POOL_MAX = 30;
-/** A new set must differ from the sets of this many earlier posts (or reels). */
+/** A new set must differ from the sets of this many earlier posts. */
 export const DEDUPE_WINDOW = 10;
 
 const TAG_RE = /^#[a-z0-9]+$/;
@@ -63,9 +63,9 @@ export function validateTagList(text: string, label: string, min: number, max: n
   return null;
 }
 
-/** No boy tags on girl posts and no girl tags on boy posts; null (reels) = neither. */
-export const fitsGender = (tag: string, gender: Gender | null) =>
-  gender === "girl" ? !tag.includes("boy") : gender === "boy" ? !tag.includes("girl") : !/boy|girl/.test(tag);
+/** No boy tags on girl posts and no girl tags on boy posts. */
+export const fitsGender = (tag: string, gender: Gender) =>
+  gender === "girl" ? !tag.includes("boy") : !tag.includes("girl");
 
 /** "#babyboyname" and "#babyboynames" are the same tag to a reader. */
 const stem = (t: string) => t.toLowerCase().replace(/s$/, "");
@@ -114,7 +114,7 @@ export function tagSettings(row: { hashtags?: string | null; hashtags_always?: s
 }
 
 /** Pool tags not excluded and right for the gender, least recently used first (never used = first, in pool order). */
-export function rotatePool(pool: string[], history: string[][], exclude: Set<string>, gender: Gender | null): string[] {
+export function rotatePool(pool: string[], history: string[][], exclude: Set<string>, gender: Gender): string[] {
   const lastUse = (t: string) => {
     const i = history.findIndex((set) => set.some((x) => x.toLowerCase() === t));
     return i < 0 ? Infinity : i;
@@ -159,28 +159,4 @@ export function pickPostTags(o: { always: string[]; themeTags: string[]; pool: s
     }
   }
   return first ?? base;
-}
-
-/**
- * A reel's hashtags: always-tags + 2–3 of the topic tags Gemini proposed (best first), ≤ 4. A set
- * used by one of the last 10 reels swaps its last topic tag for a spare one, then for a neutral
- * pool tag (no boy/girl name tags), then drops it.
- */
-export function pickReelTags(o: { always: string[]; topicTags: string[]; pool: string[]; history: string[][] }): string[] {
-  const base = uniq(o.always.map(cleanTag).filter((t): t is string => !!t)).slice(0, MAX_TAGS);
-  const taken = new Set(base);
-  const topic = freshSuggestions(o.topicTags, base);
-  const k = Math.min(3, MAX_TAGS - base.length, topic.length);
-  const keep = topic.slice(0, Math.max(0, k - 1));
-  const cands: string[][] = [topic.slice(0, k)];
-  if (k > 0) {
-    for (const t of topic.slice(k)) cands.push([...keep, t]);
-    for (const t of rotatePool(o.pool, o.history, new Set([...base, ...topic.slice(0, k)]), null)) cands.push([...keep, t]);
-    if (keep.length) cands.push(keep);
-  } else {
-    for (const c of combos(rotatePool(o.pool, o.history, taken, null), Math.min(2, MAX_TAGS - base.length))) cands.push(c);
-  }
-  const recent = recentKeys(o.history);
-  const pick = cands.find((c) => !recent.has(setKey([...base, ...c]))) ?? cands[0];
-  return [...base, ...pick];
 }

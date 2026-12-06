@@ -8,8 +8,6 @@ import { FacebookCard } from "@/components/settings/facebook-card";
 import { facebookConfig } from "@/lib/facebook/graph";
 import { PageHeader } from "@/components/ui/page-header";
 import type { PreviewSample } from "@/components/settings/card-text";
-import { getVoices } from "@/lib/data/voices";
-import { getReelThemes } from "@/lib/data/reel-themes";
 import { activePack } from "@/packs";
 
 // "Set up voices" (Gemini reference clips, up to ~270 s per call) runs from this page.
@@ -28,11 +26,9 @@ async function previewSample(sb: Awaited<ReturnType<typeof createClient>>): Prom
 
 export default async function SettingsPage() {
   const sb = await createClient();
-  const [{ data, error }, sample, voices, themes] = await Promise.all([
+  const [{ data, error }, sample] = await Promise.all([
     sb.from("settings").select("*").eq("id", 1).single(),
     previewSample(sb).catch(() => undefined),
-    getVoices(sb).catch(() => null),
-    getReelThemes(sb).catch(() => null),
   ]);
   if (error || !data) throw new Error("Settings are missing. Run supabase/schema.sql.");
   return (
@@ -49,7 +45,7 @@ export default async function SettingsPage() {
         ))}
       </nav>
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <SettingsForm initial={data as SettingsRow} sample={sample} voices={voices} themes={themes} frontCard={!!activePack().cards.cover} />
+        <SettingsForm initial={data as SettingsRow} sample={sample} frontCard={!!activePack().cards.cover} />
         <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           <WorkerCard />
           <FacebookCard connected={facebookConfig() !== null} />

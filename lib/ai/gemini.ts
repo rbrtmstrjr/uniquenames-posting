@@ -1,6 +1,6 @@
 import "server-only";
 
-/** The default Gemini model (captions, name/theme suggestions); reel scripts pass their own. */
+/** The default Gemini model (captions, name/theme suggestions); a caller may pass its own. */
 export const GEMINI_MODEL = "gemini-2.5-flash";
 const endpoint = (model: string) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
@@ -44,7 +44,7 @@ const retryable = (status: number) => status === 429 || status >= 500;
 export const GEMINI_CREDITS_OUT =
   "Your Gemini credits have run out. Top up in Google AI Studio (Billing), then try again.";
 
-/** The error text for a failed Gemini HTTP call (shared with tts.ts). */
+/** The error text for a failed Gemini HTTP call. */
 export function geminiHttpError(status: number, message?: string): string {
   if (status === 402) return GEMINI_CREDITS_OUT;
   return `Gemini error ${status}${message ? `: ${message.slice(0, 200)}` : ""}`;

@@ -1,6 +1,6 @@
-// Simple global English (owner, 2026-10-10: ~80% of the audience is in the Philippines, ~20% abroad): reels and
-// captions never use Filipino / Tagalog words, and lessons never use clinical or academic jargon. Pure: shared by
-// the reel-script validator and the caption checks.
+// Simple global English (owner, 2026-10-10: ~80% of the audience is in the Philippines, ~20% abroad): captions never
+// use Filipino / Tagalog words or clinical or academic jargon. Pure: shared by the caption checks and the
+// suggestion filter.
 
 /**
  * Tagalog / Filipino words and common Taglish fillers, matched as whole words (any case, with a plural "s" or a

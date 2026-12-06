@@ -4,7 +4,7 @@ import { plainWordsProblem } from "./plain-words";
 import { aiJson } from "./provider";
 
 /**
- * What post and reel captions share: cleaning the model's text, the engagement-bait and
+ * What the post captions are built on: cleaning the model's text, the engagement-bait and
  * repeated-opener checks, and one Gemini call with a single corrective retry.
  */
 

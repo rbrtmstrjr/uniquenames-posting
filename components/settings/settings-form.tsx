@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Bell, LogOut } from "lucide-react";
-import { TEXT_SETTINGS_DEFAULTS, type ReelThemeId, type ReelThemeRow, type ReelVoiceRow, type SettingsRow } from "@/lib/db/types";
+import { TEXT_SETTINGS_DEFAULTS, type ReelThemeId, type SettingsRow } from "@/lib/db/types";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/shadcn/input";
@@ -18,8 +18,6 @@ import { ALWAYS_MAX, HASHTAGS_ALWAYS_DEFAULT, legacyPool, MAX_TAGS, parseTags, p
 import { createClient } from "@/lib/supabase/client";
 import { REEL_IMAGES_DEFAULT, REEL_IMAGES_MAX, REEL_IMAGES_MIN, TEXT_SETTING_KEYS, type TextSettings } from "@/lib/actions/validate";
 import { CardTextSettings, type PreviewSample } from "./card-text";
-import { NarratorMusic, type NarratorValue } from "./narrator-music";
-import { ThemeGrid } from "./theme-grid";
 import { DEFAULT_THEME_ID, isThemeId } from "@/lib/reels/themes";
 import { houseDefault, MUSIC_DEFAULT, speedOf, VOLUME_DEFAULT } from "@/lib/reels/voices";
 import { CTA_MAX_LINES, CTA_MESSAGES_DEFAULT } from "@/lib/cta/messages";
@@ -37,7 +35,7 @@ const textOf = (row: Partial<SettingsRow>): TextSettings =>
   Object.fromEntries(TEXT_SETTING_KEYS.map((k) => [k, row[k] ?? TEXT_SETTINGS_DEFAULTS[k]])) as unknown as TextSettings;
 
 /** The narrator + music settings; null until migration 006 runs (the form then never sends them). */
-const narratorOf = (row: Partial<SettingsRow>): NarratorValue | null => row.reel_voice_id === undefined ? null : {
+const narratorOf = (row: Partial<SettingsRow>): { reel_voice_id: string; reel_speed: number; reel_music: boolean; reel_music_volume: number } | null => row.reel_voice_id === undefined ? null : {
   reel_voice_id: houseDefault(row.reel_voice_id), reel_speed: speedOf(row.reel_speed),
   reel_music: row.reel_music ?? MUSIC_DEFAULT, reel_music_volume: row.reel_music_volume ?? VOLUME_DEFAULT,
 };
@@ -71,8 +69,8 @@ const coverOf = (row: Partial<SettingsRow>): { cover_enabled?: boolean } =>
 const themeIdOf = (row: Partial<SettingsRow>): { reel_theme_id?: ReelThemeId } =>
   row.reel_theme_id === undefined ? {} : { reel_theme_id: isThemeId(row.reel_theme_id) ? row.reel_theme_id : DEFAULT_THEME_ID };
 
-export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, themes = null, frontCard = false }: {
-  initial: SettingsRow; sample?: PreviewSample; voices?: ReelVoiceRow[] | null; themes?: ReelThemeRow[] | null;
+export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, frontCard = false }: {
+  initial: SettingsRow; sample?: PreviewSample;
   /** The page's pack makes front cards (Unique Names; Name Nest does not). */
   frontCard?: boolean;
 }) {
@@ -100,8 +98,6 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
   // Before 009 posts use the default always-tag + the pool made from the old hashtags field.
   const always = s.hashtags_always ?? HASHTAGS_ALWAYS_DEFAULT;
   const pool = s.hashtag_pool ?? legacyPool(initial.hashtags);
-  // The speed the saved samples are compared with (Make samples uses the saved one).
-  const [savedSpeed, setSavedSpeed] = useState(speedOf(initial.reel_speed));
   const [busy, setBusy] = useState(false);
   const problem = validateSettings(s);
 
@@ -112,7 +108,7 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
     // layout (chime setting) in the same response, so no extra router.refresh() round trip.
     const r = await callAction(() => saveSettingsAction(s));
     setBusy(false);
-    if (r.ok) { toast.success("Settings saved"); if (s.reel_speed !== undefined) setSavedSpeed(s.reel_speed); } else toast.error(r.error);
+    if (r.ok) toast.success("Settings saved"); else toast.error(r.error);
   };
   const enableNotifications = async () => {
     // Undefined on iOS Safari outside a home-screen app.
@@ -204,12 +200,6 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
             <p className="text-xs text-muted">Short labels at the top of the picture while a step, swap or verdict is spoken (e.g. 1/3 · Get low). You can edit or clear them on each script.</p>
           </div>
         )}
-      </Panel>
-      <Panel title="Theme">
-        <ThemeGrid themes={themes} value={s.reel_theme_id ?? null} onChange={(id) => setS({ ...s, reel_theme_id: id })} />
-      </Panel>
-      <Panel title="Narrator & music">
-        <NarratorMusic voices={voices} value={narratorOf(s)} savedSpeed={savedSpeed} onChange={(p) => setS({ ...s, ...p })} />
       </Panel>
       <Panel title="Card text">
         <CardTextSettings value={textOf(s)} onChange={(t) => setS({ ...s, ...t })} sample={sample}
