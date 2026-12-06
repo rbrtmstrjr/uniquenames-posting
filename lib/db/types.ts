@@ -95,68 +95,6 @@ export interface SettingsRow {
   /** Front card (migration 023; absent before it runs): a front card on every new post (default on). */
   cover_enabled?: boolean;
 }
-/*
- * Leftovers of the removed Reels feature. Only lib/reels and the old migration tests (tests/sql/migration-007, -008
- * and -012) still use them; they go together with those tests and migration 025.
- */
-/** The 8 visual themes of migration 007 (hidden from 012 on: kept so old reels can still re-render / redo images). */
-export const LEGACY_THEME_IDS = ["knitted", "animated3d", "watercolor", "clay", "papercraft", "anime", "sketch", "cinematic"] as const;
-export type LegacyThemeId = (typeof LEGACY_THEME_IDS)[number];
-/** The 2 styles of migration 012, built from the owner's prompt guides (docs/reference/*-parenting-prompt.md). */
-export const GUIDE_THEME_IDS = ["crayon", "redthread"] as const;
-export type GuideThemeId = (typeof GUIDE_THEME_IDS)[number];
-/** Every theme id the database can hold, the 2 guide styles first. */
-export const REEL_THEME_IDS = [...GUIDE_THEME_IDS, ...LEGACY_THEME_IDS] as const;
-export type ReelThemeId = (typeof REEL_THEME_IDS)[number];
-/** Red Thread: how the thread looks in a line's picture (migration 012, reel_scenes_thread_check). */
-export const REEL_THREADS = ["plain", "tight", "stretched", "tangled", "loose"] as const;
-export type ReelThread = (typeof REEL_THREADS)[number];
-export type ThemePreviewStatus = "missing" | "queued" | "making" | "ready" | "failed";
-/** A visual theme (migration 007): a fixed positive-only style block + one preview picture made by the PC. */
-export interface ReelThemeRow {
-  id: ReelThemeId;
-  label: string;
-  emoji: string;
-  blurb: string;
-  /** The positive-only style block put in front of every image prompt. */
-  style: string;
-  /** Expressive faces; false = feelings show through pose only (knitted, papercraft). */
-  faces: boolean;
-  /** The worker turns the picture grey after Z-Image (sketch). */
-  grayscale: boolean;
-  sort: number;
-  /** Migration 012 (absent before it runs): shown in the pickers (false = an old theme kept for old reels only). */
-  active?: boolean;
-  /** Migration 012: the worker keeps only strong reds and turns the rest grey (Red Thread). */
-  keep_red?: boolean;
-  /** Migration 012: the whole preview prompt, verbatim (null = the worker builds the old fixed moment). */
-  preview_prompt?: string | null;
-  /** `themes/<id>/preview-v<version>.jpg` in the reels bucket. */
-  preview_path: string | null;
-  preview_status: ThemePreviewStatus;
-  error: string | null;
-  version: number; claimed_at: string | null; created_at: string; updated_at: string;
-}
-/**
- * The camera move per line (reel_scenes_motion_check). New scripts only use push_in / pull_out / hold (008); the pans,
- * tilts and punch stay valid for rows written before 008 (the render plays them as push_in / pull_out).
- */
-export const REEL_MOTIONS = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "punch", "hold"] as const;
-export type ReelMotion = (typeof REEL_MOTIONS)[number];
-/** The moves the script engine assigns from migration 008 on. */
-export const REEL_MOTIONS_V2 = ["push_in", "pull_out", "hold"] as const;
-/** A line's shot size (migration 008, reel_scenes_shot_size_check). */
-export const REEL_SHOT_SIZES = ["wide", "medium", "close", "detail", "pov", "broll"] as const;
-export type ReelShotSize = (typeof REEL_SHOT_SIZES)[number];
-/** Who is in a line's picture (migration 008, reel_scenes_subject_check): mom = the parent, baby = the child. */
-export const REEL_SUBJECTS = ["mom", "baby", "both", "object", "none"] as const;
-export type ReelSubject = (typeof REEL_SUBJECTS)[number];
-/** The script's two characters (reels.doll_cast); the short tags (playbook v2) are absent on older reels. */
-export interface ReelCast {
-  adult: string; child: string; adult_tag?: string; child_tag?: string;
-  /** The child's age phrase put first in every picture of the child ("a 10-month-old baby boy"); absent on older reels. */
-  child_age?: string;
-}
 export interface WorkerStatusRow {
   id: 1; last_seen: string | null; comfyui_ok: boolean; gpu: string | null; current_card_id: string | null;
   worker_version: string | null; message: string | null; updated_at: string;
