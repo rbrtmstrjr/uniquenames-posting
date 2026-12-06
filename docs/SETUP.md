@@ -259,7 +259,7 @@ Do these in order:
 7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**.
 8. **Reels** > **New reel**.
 
-Optional first check (a sample reel): with the key added and ComfyUI open, open a terminal in the `worker` folder and run `python reel_look_test.py --env worker.env --voice <your voice ID>`. The MP4 lands in `Pictures\Unique Names\Reels`. Nothing is posted and the database is only read.
+Optional first check (a sample reel): with the key added and ComfyUI open, open a terminal in the `worker` folder and run `python reel_look_test.py --env worker.env --voice <your voice ID>`. The MP4 lands in `OneDrive\Pictures\Unique Names\Reels`. Nothing is posted and the database is only read.
 
 Posting a reel:
 - Open the reel and use **Post now**, or **Schedule** and pick a date and time (the same window as posts). A scheduled reel stays on Facebook, so the PC and the app can be off.
@@ -269,7 +269,7 @@ Posting a reel:
 Cautions:
 - Costs: about 400 ElevenLabs credits per reel. The Claude name check costs a few cents.
 - Facebook allows 30 reels a day.
-- The reel's files in the `name-reels` storage bucket (video, music, voice, photos except the hook photo) are removed 2 days after the reel is posted. A scheduled reel keeps them until 2 days after its scheduled time. The copy on your PC stays in `Pictures\Unique Names\Reels`.
+- The reel's files in the `name-reels` storage bucket (video, music, voice, photos except the hook photo) are removed 2 days after the reel is posted. A scheduled reel keeps them until 2 days after its scheduled time. The copy on your PC stays in `OneDrive\Pictures\Unique Names\Reels`.
 - Running `025` again after `026` turns reels off until you run `026` again.
 - Never run `020` or `022` again.
 

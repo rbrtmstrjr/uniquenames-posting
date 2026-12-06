@@ -52,12 +52,13 @@ bucket and also kept in `OneDrive\Pictures\Unique Names\Reels\`.
   `ace_1.5_vae.safetensors`.
 - **Claiming**: the same single poll, `claim_next_job` (migration `026_name_reels.sql` redefines it; it needs 025 first). It
   hands out cards first, then one reel step. A reel never delays a card. `requeue_stuck_name_reels()` runs with
-  `requeue_stuck_cards()` on the once-a-minute poll. The request budget is unchanged: still one claim per poll.
+  `requeue_stuck_cards()` on the once-a-minute poll. The poll is unchanged: still one claim per poll. The
+  cleanup adds at most one request an hour (24 a day).
 - **Cleanup** (at most once an hour): 2 days after a reel is posted (or after its scheduled time) its video, music, voice and
   photos (except the hook photo) are removed from the bucket. The PC copy stays.
 - **Sample reel** (nothing is posted, the database is only read):
   `python reel_look_test.py --env worker.env --voice <voice ID>` (also `--gender girl|boy`, `--letter S`, `--names 8`).
-  The MP4 lands in `Pictures\Unique Names\Reels`.
+  The MP4 lands in `OneDrive\Pictures\Unique Names\Reels`.
 - Tests: `python -m unittest -v` as before.
 
 ## Several pages (2.7.0)
