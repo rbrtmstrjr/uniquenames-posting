@@ -81,7 +81,7 @@ class MixTest(unittest.TestCase):
         self.assertAlmostEqual(frames / RATE, total, delta=1 / 30.0)
         i, peak = lufs(out)
         self.assertAlmostEqual(i, -14.0, delta=1.0)
-        self.assertLessEqual(peak, -1.0)
+        self.assertLessEqual(peak, -1.4)
 
     def test_voice_and_whooshes_only(self):
         voice = rm.voice_track([(0.5, tone_wav(2.0))], 4.0)

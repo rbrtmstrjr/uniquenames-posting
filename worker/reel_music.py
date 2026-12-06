@@ -12,6 +12,8 @@ from render import DEFAULT_NAMESPACE, JobError, comfy_client_id, http_json
 
 TAGS = "heartwarming, soft piano, gentle strings, warm lullaby, slow, instrumental, no vocals"
 COMFY_CLOSED = "ComfyUI is closed. Open ComfyUI Desktop on your PC, then press Retry."
+UNEXPECTED = ("ComfyUI answered in a way the worker doesn't understand while checking the music model: %s. "
+              "Update the worker or ComfyUI.")
 POLL_SECONDS = 1.5
 BEAT_SECONDS = 20.0
 MODEL_FILES = {"UNETLoader": "acestep_v1.5_turbo.safetensors",
@@ -19,6 +21,18 @@ MODEL_FILES = {"UNETLoader": "acestep_v1.5_turbo.safetensors",
                "VAELoader": "ace_1.5_vae.safetensors"}
 # the input each loader lists its files under in /object_info/<Loader>
 _LOADER_INPUTS = {"UNETLoader": ("unet_name",), "DualCLIPLoader": ("clip_name1", "clip_name2"), "VAELoader": ("vae_name",)}
+
+
+def _options(v):
+    """The file names of one combo input, in either shape ComfyUI reports: [[names...], {...}] (classic) or
+    ["COMBO", {"options": [names...]}] (newer builds). None when it is neither."""
+    if isinstance(v, (list, tuple)) and v:
+        if v[0] == "COMBO":
+            opts = v[1].get("options") if len(v) > 1 and isinstance(v[1], dict) else None
+            return list(opts) if isinstance(opts, (list, tuple)) else None
+        if isinstance(v[0], (list, tuple)):
+            return list(v[0])
+    return None
 
 
 def missing_models(comfy_url, get=http_json):
@@ -29,11 +43,20 @@ def missing_models(comfy_url, get=http_json):
         wanted = MODEL_FILES[loader]
         wanted = (wanted,) if isinstance(wanted, str) else wanted
         try:
-            required = get(comfy + "/object_info/" + loader, timeout=15)[loader]["input"]["required"]
-        except Exception:
+            info = get(comfy + "/object_info/" + loader, timeout=15)
+        except urllib.error.HTTPError as e:
+            raise JobError(UNEXPECTED % ("ComfyUI has no %s node (HTTP %s)" % (loader, e.code)))
+        except (urllib.error.URLError, OSError):
             raise JobError(COMFY_CLOSED)
+        try:
+            required = info[loader]["input"]["required"]
+        except (KeyError, TypeError):
+            raise JobError(UNEXPECTED % ("no %s node in its answer" % loader))
         for field, name in zip(fields, wanted):
-            if name not in (required.get(field) or [[]])[0] and name not in missing:
+            names = _options(required.get(field))
+            if names is None:
+                raise JobError(UNEXPECTED % ("%s.%s has an unknown shape" % (loader, field)))
+            if name not in names and name not in missing:
                 missing.append(name)
     return missing
 

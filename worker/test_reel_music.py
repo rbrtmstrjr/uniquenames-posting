@@ -48,6 +48,36 @@ class MissingModelsTest(unittest.TestCase):
         self.assertEqual(music.missing_models("http://x", get=get),
                          ["acestep_v1.5_turbo.safetensors", "qwen_1.7b_ace15.safetensors", "ace_1.5_vae.safetensors"])
 
+    def test_newer_combo_shape(self):
+        classic = object_info(["acestep_v1.5_turbo.safetensors"], self.CLIPS, ["ace_1.5_vae.safetensors"])
+
+        def get(url, body=None, timeout=30):
+            info = classic(url)
+            loader = url.rsplit("/", 1)[1]
+            req = info[loader]["input"]["required"]
+            for k, v in req.items():
+                req[k] = ["COMBO", {"options": v[0]}]
+            return info
+        self.assertEqual(music.missing_models("http://x", get=get), [])
+
+    def test_unknown_node_is_not_comfy_closed(self):
+        import io
+        import urllib.error
+
+        def get(url, body=None, timeout=30):
+            raise urllib.error.HTTPError(url, 404, "nf", {}, io.BytesIO(b""))
+        with self.assertRaises(JobError) as cm:
+            music.missing_models("http://x", get=get)
+        self.assertIn("doesn't understand", str(cm.exception))
+        self.assertNotEqual(str(cm.exception), music.COMFY_CLOSED)
+
+    def test_odd_shape(self):
+        def get(url, body=None, timeout=30):
+            return {}
+        with self.assertRaises(JobError) as cm:
+            music.missing_models("http://x", get=get)
+        self.assertIn("doesn't understand", str(cm.exception))
+
     def test_comfy_closed(self):
         def get(url, body=None, timeout=30):
             raise OSError("refused")
