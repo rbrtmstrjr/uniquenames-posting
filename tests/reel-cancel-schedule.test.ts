@@ -18,7 +18,8 @@ beforeEach(() => {
   fb.deleteVideo.mockReset();
   fb.deleteVideo.mockImplementation(async () => {});
   fake = fakeSupabase((q) => respond(q));
-  reel = { id: REEL, fb_state: "scheduled", fb_video_id: "VID1", video_path: "video/r/v3.mp4", files_removed_at: null };
+  reel = { id: REEL, fb_state: "scheduled", fb_video_id: "VID1", video_path: "video/r/v3.mp4", files_removed_at: null,
+    fb_scheduled_for: new Date(Date.now() + 2 * 3600_000).toISOString() };
   respond = (q: Query) => (q.table === "name_reels" && isUpdate(q) ? { data: null } : q.table === "name_reels" ? { data: reel } : undefined);
 });
 
@@ -51,6 +52,17 @@ describe("cancelReelScheduleAction", () => {
     reel.fb_state = "published";
     expect(await cancelReelScheduleAction(REEL)).toMatchObject({ ok: false, error: "This reel is not scheduled on Facebook." });
     expect(fb.deleteVideo).not.toHaveBeenCalled();
+  });
+
+  it("refuses once the time has passed, or is less than a minute away (the server's clock): it is already on Facebook", async () => {
+    for (const ms of [-3600_000, -1000, 30_000, 59_000]) {
+      reel.fb_scheduled_for = new Date(Date.now() + ms).toISOString();
+      expect(await cancelReelScheduleAction(REEL)).toEqual({ ok: false, error: "This reel's time has passed, so it is already on Facebook." });
+    }
+    expect(fb.deleteVideo).not.toHaveBeenCalled();
+    expect(fake.queries.some((q) => isUpdate(q))).toBe(false);
+    reel.fb_scheduled_for = new Date(Date.now() + 5 * 60_000).toISOString();
+    expect(await cancelReelScheduleAction(REEL)).toEqual({ ok: true });
   });
 
   it("treats a video Facebook no longer has as already cancelled", async () => {

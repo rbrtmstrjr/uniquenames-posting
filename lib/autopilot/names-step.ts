@@ -79,8 +79,10 @@ export type NamesOutcome = Base & (
 export async function pickNames(d: NamesDeps, item: Pick<AutopilotItemRow, "gender" | "letter" | "name_theme" | "name_count"> & { style: NameStyle }, hint: string | null, deadline?: number): Promise<NamesOutcome> {
   const notes: string[] = [];
   const base: Base = { usage: { input: 0, output: 0 }, added: [], skipped: [], notes };
-  const target: NameTarget = item.letter ? { kind: "letter", letter: item.letter } : { kind: "theme", title: item.name_theme ?? "", hint };
-  const label = item.letter ? `letter ${item.letter}` : `"${item.name_theme}"`;
+  // Neither a letter nor a theme (only a Name Reel asks that way): any good name fits.
+  const target: NameTarget = item.letter ? { kind: "letter", letter: item.letter }
+    : item.name_theme ? { kind: "theme", title: item.name_theme, hint } : { kind: "any" };
+  const label = item.letter ? ` for letter ${item.letter}` : item.name_theme ? ` for "${item.name_theme}"` : "";
   const all = await d.repo.allNames();
   const sameKind = all.filter((n) => n.gender === item.gender && n.style === item.style && (!item.letter || startsWith(n.name, item.letter)));
   const good: { id: string; name: string; appeal: number }[] = [];
@@ -160,7 +162,7 @@ export async function pickNames(d: NamesDeps, item: Pick<AutopilotItemRow, "gend
     // A failed suggestion round is a temporary outage, not the owner's problem: try again later.
     if (outOfTime) return { ...base, kind: "retry", error: "Ran out of time picking names; trying again." };
     if (lastError) return { ...base, kind: "retry", error: lastError };
-    return { ...base, kind: "hold", why: `Only ${pool.length} good ${item.gender} names for ${label} (${need} needed). Add names, then make this post on Today.` };
+    return { ...base, kind: "hold", why: `Only ${pool.length} good ${item.gender} names${label} (${need} needed). Add names, then make this post on Today.` };
   }
   // Its best 3 by appeal first.
   return { ...base, kind: "ok", style: item.style, nameIds: bestFirst(pool.slice(0, item.name_count)).map((g) => g.id) };

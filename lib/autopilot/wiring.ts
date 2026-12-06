@@ -12,13 +12,14 @@ import { judgeCard, judgeLookAlike } from "./judge-photos";
 import { pickNames, type NamesDeps } from "./names-step";
 import { supabaseRepo } from "./repo";
 
-/** AI name ideas for a post: the By letter suggestions, or the name suggestions with the theme as the wish. */
+/** AI name ideas for a post: the By letter suggestions, or the name suggestions with the theme as the wish (no theme, as
+ * for a Name Reel with neither: the pack's usual wish). */
 const suggest: NamesDeps["suggest"] = async (i) => {
   if (i.target.kind === "letter") {
     const r = await suggestForLetter({ gender: i.gender, style: i.style, letter: i.target.letter, count: i.want, existing: i.existing, allNames: i.allNames });
     return r.ok ? { ok: true, names: r.result.fresh.map((n) => ({ name: n.name, meaning: n.meaning })) } : { ok: false, error: r.error };
   }
-  const vibe = `${i.target.title} baby names${i.target.hint ? ` (${i.target.hint})` : ""}`.slice(0, VIBE_MAX);
+  const vibe = i.target.kind === "theme" ? `${i.target.title} baby names${i.target.hint ? ` (${i.target.hint})` : ""}`.slice(0, VIBE_MAX) : undefined;
   // Unique Names: the AI picks from the US names not yet in the library (the US gate below stays the guarantee).
   // The list is of single names, so two-word posts get no choices (isUsTwoWord gates them below).
   const choices = i.style === "single" && usGateOn() ? usCandidates(i.gender, { exclude: i.allNames }) : undefined;

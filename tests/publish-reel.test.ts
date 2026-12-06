@@ -70,6 +70,31 @@ describe("publishReel", () => {
     expect(op(lock, "or")![1]).toBe("fb_state.is.null,fb_state.eq.failed");
   });
 
+  it("the lock also needs the reel still ready with the video that was read (an edit in another tab clears it)", async () => {
+    await publishReel(sb(), REEL, { caption: "Old. #a" });
+    const lock = fake.queries.find((q) => op(q, "or"))!;
+    expect(lock.ops.filter((o) => o[0] === "eq")).toEqual([["eq", "id", REEL], ["eq", "status", "ready"], ["eq", "video_path", "video/r/v3.mp4"]]);
+  });
+
+  it("a reel being made again in another tab is not posted, and says so", async () => {
+    lockTaken = false;
+    let reads = 0;
+    const inner = respond;
+    respond = (q: Query) => (q.table === "name_reels" && !isUpdate(q) && reads++ > 0 ? { data: { ...reel, status: "making", video_path: null } } : inner(q));
+    const r = await publishReel(sb(), REEL, { caption: "Old. #a" });
+    expect(r).toMatchObject({ ok: false, errorKind: "invalid", error: "This reel was just changed, so its video is being made again. Wait for the new video, then post." });
+    expect(fb.startReel).not.toHaveBeenCalled();
+  });
+
+  it("a reel another tab just posted says it is already on Facebook", async () => {
+    lockTaken = false;
+    let reads = 0;
+    const inner = respond;
+    respond = (q: Query) => (q.table === "name_reels" && !isUpdate(q) && reads++ > 0 ? { data: { ...reel, fb_state: "published" } } : inner(q));
+    expect(await publishReel(sb(), REEL, { caption: "Old. #a" })).toMatchObject({ ok: false, error: "This reel is already on Facebook." });
+    expect(fb.startReel).not.toHaveBeenCalled();
+  });
+
   it("Retry anyway also locks from unsure and a stale publishing", async () => {
     await publishReel(sb(), REEL, { caption: "Old. #a", retryUnsure: true });
     const lock = fake.queries.find((q) => op(q, "or"))!;

@@ -7,7 +7,8 @@ import { polyfillRadix } from "./helpers/radix-jsdom";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
 // Rows stay as the server handed them (no realtime socket in a test).
 vi.mock("@/lib/realtime/use-table", () => ({ useRealtimeRows: (_t: string, initial: unknown[]) => [initial, vi.fn()] }));
@@ -25,6 +26,7 @@ const A = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/actions/name-reels", () => A);
 const { ReelDetail } = await import("@/components/name-reels/reel-detail");
+const { SWAPPED, SWAP_WAIT } = await import("@/components/name-reels/slide-row");
 
 beforeAll(polyfillRadix);
 afterEach(() => { cleanup(); push.mockClear(); Object.values(A).forEach((f) => f.mockClear()); });
@@ -114,13 +116,36 @@ describe("ReelDetail", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/reels"));
   });
 
-  it.each(["scheduled", "published", "publishing"] as const)("on Facebook (%s): no Delete, slide changes are locked, the caption stays editable", (fb_state) => {
+  it.each(["scheduled", "published", "publishing", "unsure"] as const)("on Facebook (%s): no Delete, slide changes are locked, the caption stays editable", (fb_state) => {
     render(<ReelDetail reel={reel({ status: "ready", fb_state, fb_scheduled_for: "2099-01-01T00:00:00Z" })} initialSlides={slides()} />);
     expect(screen.queryByRole("button", { name: /Delete reel/ })).toBeNull();
-    expect(screen.getByText(/already on Facebook/)).toBeTruthy();
+    expect(screen.getByText("This reel is on Facebook, scheduled, or may already be there, so its slides can't be changed.")).toBeTruthy();
     for (const b of [...screen.getAllByRole("button", { name: /^Swap name/ }), ...screen.getAllByRole("button", { name: /^Remake photo/ })]) expect((b as HTMLButtonElement).disabled).toBe(true);
     for (const i of screen.getAllByLabelText("Say it as")) expect((i as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole("textbox", { name: "Caption" }) as HTMLTextAreaElement).readOnly).toBe(false);
+  });
+
+  it("a reel whose files were cleaned up says where the video is, and only the hook keeps its picture", () => {
+    const { container } = render(<ReelDetail reel={reel({ status: "ready", fb_state: "published", video_path: null, music_path: null, files_removed_at: "2026-12-09T00:00:00Z" })}
+      initialSlides={slides((i) => ({ photo_path: `photos/${i}.jpg`, voice_path: `voice/${i}.mp3` }))} />);
+    expect(screen.getByText("The video was removed from storage 2 days after posting. Your PC copy is in OneDrive\\Pictures\\Unique Names\\Reels.")).toBeTruthy();
+    expect(screen.queryByText("Loading the video…")).toBeNull();
+    expect(container.querySelector("video")).toBeNull();
+    expect([...container.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toEqual(["https://signed.example/photos/0.jpg"]);
+    expect(screen.getAllByTitle("Removed from storage after posting")).toHaveLength(9);
+  });
+
+  it("Swap name says it can take up to a minute while it runs, then asks for a caption rewrite", async () => {
+    let done!: (v: { ok: true }) => void;
+    A.swapReelNameAction.mockImplementationOnce(() => new Promise((res) => { done = res; }));
+    render(<ReelDetail reel={reel({ status: "ready" })} initialSlides={slides()} />);
+    expect(screen.queryByText(SWAP_WAIT)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Swap name Name2" }));
+    expect(await screen.findByText("Picking a new name. This can take up to a minute.")).toBeTruthy();
+    done({ ok: true });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Name swapped. Press Rewrite caption so the caption matches."));
+    expect(SWAPPED).toBe("Name swapped. Press Rewrite caption so the caption matches.");
+    await waitFor(() => expect(screen.queryByText(SWAP_WAIT)).toBeNull());
   });
 
   it("saves an edited caption and rewrites it", async () => {

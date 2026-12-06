@@ -17,6 +17,7 @@ import { fail, requireOwner, type ActionResult } from "./result";
 import { FacebookError, facebookConfig, graphClient } from "@/lib/facebook/graph";
 import { NOT_CONNECTED, explain, type PublishResult } from "@/lib/facebook/publish";
 import { publishReel } from "@/lib/facebook/publish-reel";
+import { onFacebook } from "@/lib/name-reels/progress";
 
 type SB = SupabaseClient;
 
@@ -24,7 +25,29 @@ const STALE = "This reel just changed (it may be being made right now). Try agai
 const NOT_FOUND = "Reel not found.";
 const VIDEO_GONE = "Cancelled on Facebook. This reel's video file was already cleaned up from storage, so it can't be posted again. To post it, delete this reel and make a new one.";
 const NAME_SLIDES_ONLY = "Only a name slide can be changed this way.";
-const FB_LOCKED = new Set(["published", "scheduled", "publishing"]);
+const NOT_WAITING = "This reel is not waiting for you, so there is nothing to retry.";
+const TIME_PASSED = "This reel's time has passed, so it is already on Facebook.";
+/** A schedule this close to its time (or past it) can no longer be cancelled: Facebook is posting it. */
+const CANCEL_MARGIN_MS = 60_000;
+/** A reel can be made again only while it is not on Facebook: no Facebook state yet, or a failed post. */
+const EDITABLE = "fb_state.is.null,fb_state.eq.failed";
+/** The reel's files (voice lines, photos, music, the video), each under a folder keyed by the reel's id. */
+const BUCKET = "name-reels";
+
+/**
+ * Best effort, after a change the database already took: the files the reel no longer uses (a replaced photo, voice line
+ * or video) are removed from storage. A failure is only logged; the change stands.
+ */
+async function removeReplaced(sb: SB, paths: (string | null | undefined)[]): Promise<void> {
+  const list = [...new Set(paths.filter((p): p is string => !!p))];
+  if (!list.length) return;
+  try {
+    const { error } = await sb.storage.from(BUCKET).remove(list);
+    if (error) console.error("name reels: could not remove the replaced files", list, error.message);
+  } catch (e) {
+    console.error("name reels: could not remove the replaced files", list, e instanceof Error ? e.message : e);
+  }
+}
 
 /** The slide and its reel, or an error. */
 async function slideAndReel(sb: SB, slideId: string): Promise<{ error: string } | { slide: NameReelSlideRow; reel: NameReelRow }> {
@@ -37,28 +60,35 @@ async function slideAndReel(sb: SB, slideId: string): Promise<{ error: string } 
   return { slide: slide as NameReelSlideRow, reel: reel as NameReelRow };
 }
 
-const ON_FACEBOOK = "This reel is already on Facebook (or scheduled), so it can't be changed.";
-const onFacebook = (reel: Pick<NameReelRow, "fb_state">) => !!reel.fb_state && FB_LOCKED.has(reel.fb_state);
+/** Also said for "unsure": the reel may already be live, so it is not changed or deleted here. */
+const ON_FACEBOOK = "This reel is on Facebook, scheduled, or may already be there, so it can't be changed.";
 
 /**
  * The reel is made again: a new version, no video, back in line with a fresh 3 tries (a reel that needed attention
  * included). The worker makes whatever the slides lack (a voice line, a photo) first, then renders. A result it was
- * making for the old version is dropped (it saves by version). A stale reel version is re-read and tried once more.
+ * making for the old version is dropped (it saves by version). The write also needs the reel off Facebook (no state,
+ * or a failed post), so a post from another tab in the meantime wins. A stale reel version is re-read and tried once
+ * more. The old video is removed from storage once the reel no longer points at it.
  */
 async function reRender(sb: SB, reel: NameReelRow): Promise<string | null> {
   let version = reel.version;
+  let video = reel.video_path;
   for (let attempt = 0; attempt < 2; attempt++) {
     const { data, error } = await sb.from("name_reels")
       .update({ version: version + 1, video_path: null, status: "making", attempts: 0, error: null })
-      .eq("id", reel.id).eq("version", version).select("id");
+      .eq("id", reel.id).eq("version", version).or(EDITABLE).select("id");
     if (error) return error.message;
-    if (data?.length) return null;
-    const { data: fresh, error: readError } = await sb.from("name_reels").select("version, fb_state").eq("id", reel.id).maybeSingle();
+    if (data?.length) {
+      await removeReplaced(sb, [video]);
+      return null;
+    }
+    const { data: fresh, error: readError } = await sb.from("name_reels").select("version, fb_state, video_path").eq("id", reel.id).maybeSingle();
     if (readError) return readError.message;
-    const f = fresh as Pick<NameReelRow, "version" | "fb_state"> | null;
+    const f = fresh as Pick<NameReelRow, "version" | "fb_state" | "video_path"> | null;
     if (!f) return NOT_FOUND;
     if (onFacebook(f)) return ON_FACEBOOK;
     version = f.version;
+    video = f.video_path;
   }
   return STALE;
 }
@@ -66,13 +96,20 @@ async function reRender(sb: SB, reel: NameReelRow): Promise<string | null> {
 /**
  * Change a slide (guarded by its version, which goes up by one), then set the reel to be made again. `slideChanged`
  * tells the caller whether the slide write went through, so a failure of the reel write is never mistaken for a
- * slide that did not change.
+ * slide that did not change. The reel's Facebook state is read again just before (a swap's name check takes minutes,
+ * and another tab may have posted it meanwhile). The photo / voice line the change replaces is removed from storage.
  */
 async function editSlide(sb: SB, slide: NameReelSlideRow, reel: NameReelRow, patch: Record<string, unknown>): Promise<{ slideChanged: boolean; error: string | null }> {
+  const { data: now, error: nowError } = await sb.from("name_reels").select("fb_state").eq("id", reel.id).maybeSingle();
+  if (nowError) return { slideChanged: false, error: nowError.message };
+  if (!now) return { slideChanged: false, error: NOT_FOUND };
+  if (onFacebook(now as Pick<NameReelRow, "fb_state">)) return { slideChanged: false, error: ON_FACEBOOK };
   const { data, error } = await sb.from("name_reel_slides").update({ ...patch, version: slide.version + 1 }).eq("id", slide.id).eq("version", slide.version).select("id");
   if (error) return { slideChanged: false, error: error.message };
   if (!data?.length) return { slideChanged: false, error: STALE };
-  return { slideChanged: true, error: await reRender(sb, reel) };
+  const reRendered = await reRender(sb, reel);
+  await removeReplaced(sb, ["photo_path" in patch ? slide.photo_path : null, "voice_path" in patch ? slide.voice_path : null]);
+  return { slideChanged: true, error: reRendered };
 }
 
 export async function createReelAction(input: CreateReelInput): Promise<ActionResult<{ reelId: string }>> {
@@ -165,21 +202,67 @@ export async function setSayAsAction(slideId: string, sayAs: string | null): Pro
   return { ok: true };
 }
 
-/** "Try again" on a reel that needs attention: back in line with a fresh 3 tries. */
+/**
+ * "Try again" on a reel that needs attention: back in line with a fresh 3 tries. When the voice in Settings is not the
+ * one the reel was made with (a wrong voice ID was fixed), the reel takes the new voice: every line is spoken again and
+ * the video made again.
+ */
 export async function retryReelAction(reelId: string): Promise<ActionResult> {
   await requireOwner();
   const sb = await createClient();
-  const { data, error } = await sb.from("name_reels")
-    .update({ status: "making", attempts: 0, error: null, claimed_at: null }).eq("id", reelId).eq("status", "attention").select("id");
+  const [{ data: row, error }, { data: settings }] = await Promise.all([
+    sb.from("name_reels").select("*").eq("id", reelId).maybeSingle(),
+    sb.from("settings").select("elevenlabs_voice_id").eq("id", 1).maybeSingle(),
+  ]);
   if (error) return fail(error.message);
-  if (!data?.length) return fail("This reel is not waiting for you, so there is nothing to retry.");
-  revalidatePath("/reels");
+  const reel = row as NameReelRow | null;
+  if (!reel) return fail(NOT_FOUND);
+  if (reel.status !== "attention") return fail(NOT_WAITING);
+  const voice = (settings as Pick<SettingsRow, "elevenlabs_voice_id"> | null)?.elevenlabs_voice_id?.trim() || null;
+  const r = voice && voice !== reel.voice_id && !onFacebook(reel) ? await retryWithNewVoice(sb, reel, voice) : await retryAsItIs(sb, reel);
+  if (r.ok) revalidatePath("/reels");
+  return r;
+}
+
+async function retryAsItIs(sb: SB, reel: NameReelRow): Promise<ActionResult> {
+  const { data, error } = await sb.from("name_reels")
+    .update({ status: "making", attempts: 0, error: null, claimed_at: null }).eq("id", reel.id).eq("status", "attention").select("id");
+  if (error) return fail(error.message);
+  if (!data?.length) return fail(NOT_WAITING);
   return { ok: true };
+}
+
+/**
+ * The reel takes the voice from Settings. Its slides lose their voice lines first (each guarded by its version, which
+ * goes up by one), while the reel still waits for the owner (the PC never takes a reel that needs attention); then the
+ * reel goes back in line under a new version with no video. The old voice lines and video are removed from storage.
+ */
+async function retryWithNewVoice(sb: SB, reel: NameReelRow, voice: string): Promise<ActionResult> {
+  const { data: rows, error } = await sb.from("name_reel_slides").select("id, version, voice_path").eq("reel_id", reel.id);
+  if (error) return fail(error.message);
+  const replaced: (string | null)[] = [];
+  try {
+    for (const s of (rows ?? []) as Pick<NameReelSlideRow, "id" | "version" | "voice_path">[]) {
+      const { data, error: slideError } = await sb.from("name_reel_slides")
+        .update({ voice_path: null, voice_seconds: null, voice_key: null, version: s.version + 1 }).eq("id", s.id).eq("version", s.version).select("id");
+      if (slideError) return fail(slideError.message);
+      if (!data?.length) return fail(STALE);
+      replaced.push(s.voice_path);
+    }
+    const { data, error: reelError } = await sb.from("name_reels")
+      .update({ voice_id: voice, version: reel.version + 1, video_path: null, status: "making", attempts: 0, error: null, claimed_at: null })
+      .eq("id", reel.id).eq("version", reel.version).eq("status", "attention").select("id");
+    if (reelError) return fail(reelError.message);
+    if (!data?.length) return fail(STALE);
+    replaced.push(reel.video_path);
+    return { ok: true };
+  } finally {
+    await removeReplaced(sb, replaced);
+  }
 }
 
 /** The storage folders of a reel (voice lines, photos, music, the video), each keyed by the reel's id. */
 const REEL_FOLDERS = ["voice", "photos", "music", "video"] as const;
-const BUCKET = "name-reels";
 
 /** Delete a reel: its files, then the row (its slides go with it; its names are free again). Not while it is on Facebook. */
 export async function deleteReelAction(reelId: string): Promise<ActionResult> {
@@ -188,8 +271,9 @@ export async function deleteReelAction(reelId: string): Promise<ActionResult> {
   const { data: reel, error } = await sb.from("name_reels").select("id, fb_state").eq("id", reelId).maybeSingle();
   if (error) return fail(error.message);
   if (!reel) return fail(NOT_FOUND);
-  const state = (reel as Pick<NameReelRow, "fb_state">).fb_state;
-  if (state && FB_LOCKED.has(state)) return fail("This reel is on Facebook (published, scheduled or being sent), so it can't be deleted here.");
+  if (onFacebook(reel as Pick<NameReelRow, "fb_state">)) {
+    return fail("This reel is on Facebook (published, scheduled, being sent, or it may be there already), so it can't be deleted here.");
+  }
   const paths: string[] = [];
   for (const folder of REEL_FOLDERS) {
     const prefix = `${folder}/${reelId}`;
@@ -284,6 +368,8 @@ export async function cancelReelScheduleAction(reelId: string): Promise<ActionRe
   const reel = data as NameReelRow | null;
   if (!reel) return fail(NOT_FOUND);
   if (reel.fb_state !== "scheduled" || !reel.fb_video_id) return fail("This reel is not scheduled on Facebook.");
+  // By its time Facebook has posted it (the server's clock, with a minute to spare): cancelling would delete a live reel.
+  if (reel.fb_scheduled_for && Date.parse(reel.fb_scheduled_for) - CANCEL_MARGIN_MS <= Date.now()) return fail(TIME_PASSED);
   try {
     await graphClient(cfg).deleteVideo(reel.fb_video_id);
   } catch (e) {

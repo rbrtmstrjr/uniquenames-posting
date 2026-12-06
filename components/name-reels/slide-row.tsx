@@ -10,13 +10,18 @@ import { callAction } from "@/lib/actions/call";
 import { remakeReelPhotoAction, setSayAsAction, swapReelNameAction } from "@/lib/actions/name-reels";
 import { sayAsProblem } from "@/lib/name-reels/plan";
 
+export const SWAP_WAIT = "Picking a new name. This can take up to a minute.";
+export const SWAPPED = "Name swapped. Press Rewrite caption so the caption matches.";
+
 /** One slide of a reel: its photo, what it says, and the changes the owner can make (a new name, a new photo, how to say it). */
-export function SlideRow({ slide, photoUrl, locked, working, onWorking }: {
+export function SlideRow({ slide, photoUrl, locked, working, onWorking, filesRemoved = false }: {
   slide: NameReelSlideRow;
   /** The signed URL of the slide's photo (none until it is made). */
   photoUrl?: string;
-  /** The reel is on Facebook (or going there): the slide cannot be changed. */
+  /** The reel is on Facebook (or going there, or may be there): the slide cannot be changed. */
   locked: boolean;
+  /** The reel's files were cleaned up from storage after posting: only the hook photo is still there. */
+  filesRemoved?: boolean;
   /** The id of the slide being changed now (one change at a time per reel). */
   working: string | null;
   onWorking: (id: string | null) => void;
@@ -29,6 +34,8 @@ export function SlideRow({ slide, photoUrl, locked, working, onWorking }: {
   const changed = typed !== (slide.say_as ?? "");
   const here = working === slide.id;
   const disabled = locked || working !== null;
+  const [swapping, setSwapping] = useState(false);
+  const photoGone = filesRemoved && slide.kind !== "hook";
 
   const run = async (fn: () => ReturnType<typeof swapReelNameAction>, ok: string) => {
     onWorking(slide.id);
@@ -37,11 +44,17 @@ export function SlideRow({ slide, photoUrl, locked, working, onWorking }: {
     if (r.ok) toast.success(ok); else toast.error(r.error);
     return r.ok;
   };
+  const swap = async () => {
+    setSwapping(true);
+    await run(() => swapReelNameAction(slide.id), SWAPPED);
+    setSwapping(false);
+  };
 
   return (
     <li className="flex gap-3 rounded-2xl border border-line bg-surface p-3">
       <div className="relative aspect-[9/16] w-16 shrink-0 self-start overflow-hidden rounded-lg bg-surface-2 sm:w-20">
-        {slide.photo_path ? <FadeImage src={photoUrl} /> : <div className="size-full shimmer animate-shimmer" />}
+        {photoGone ? <div className="size-full bg-surface-2" title="Removed from storage after posting" />
+          : slide.photo_path ? <FadeImage src={photoUrl} /> : <div className="size-full shimmer animate-shimmer" />}
       </div>
       <div className="min-w-0 flex-1 space-y-2">
         <div>
@@ -65,12 +78,13 @@ export function SlideRow({ slide, photoUrl, locked, working, onWorking }: {
         )}
         <div className="flex flex-wrap gap-2">
           {isName && (
-            <Button variant="subtle" size="sm" disabled={disabled} aria-label={`Swap name ${slide.name}`}
-              onClick={() => void run(() => swapReelNameAction(slide.id), "New name picked.")}><Shuffle className="size-4" aria-hidden /> Swap name</Button>
+            <Button variant="subtle" size="sm" disabled={disabled} loading={swapping} aria-label={`Swap name ${slide.name}`}
+              onClick={() => void swap()}>{!swapping && <Shuffle className="size-4" aria-hidden />} Swap name</Button>
           )}
           <Button variant="subtle" size="sm" disabled={disabled} aria-label={`Remake photo of ${isName ? slide.name : kindLabel.toLowerCase()}`}
             onClick={() => void run(() => remakeReelPhotoAction(slide.id), "Making a new photo…")}><RefreshCw className="size-4" aria-hidden /> Remake photo</Button>
         </div>
+        {swapping && <p role="status" className="text-xs text-muted">{SWAP_WAIT}</p>}
       </div>
     </li>
   );

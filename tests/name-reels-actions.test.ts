@@ -34,7 +34,9 @@ const slide = (o: Partial<NameReelSlideRow> = {}): NameReelSlideRow => ({
   prompt: `p ${VERTICAL}`, seed: 77, shot: "s", version: 5, photo_path: "photos/a.jpg", voice_path: "voice/a.mp3", voice_seconds: 2, voice_key: "k", updated_at: "", ...o,
 });
 
-type World = { exists?: boolean; voice?: string | null; reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; reelUpdateSeq?: number[]; files?: Record<string, string[]> };
+type World = { exists?: boolean; voice?: string | null; reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; reelUpdateSeq?: number[]; files?: Record<string, string[]>;
+  /** The reel's slides as a list read answers (id, version, voice_path). */ slideList?: Pick<NameReelSlideRow, "id" | "version" | "voice_path">[];
+  /** Answers each slide update in turn (default: 1 row). */ slideUpdateSeq?: number[] };
 let w: World = {};
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: ID(900 + i) }));
 function world(x: World = {}) {
@@ -54,8 +56,9 @@ function world(x: World = {}) {
     if (q.table === "name_reels" && op(q, "maybeSingle") && op(q, "select")![1] === "id") return { data: w.exists ? { id: REQ } : null };
     if (q.table === "name_reels" && op(q, "maybeSingle")) return { data: "reelRow" in w ? w.reelRow : reel() };
     if (q.table === "name_reel_slides" && op(q, "insert")) return w.slidesError ? { error: { message: "boom" } } : {};
-    if (q.table === "name_reel_slides" && isUpdate(q)) return { data: rows(w.slideUpdateRows ?? 1) };
+    if (q.table === "name_reel_slides" && isUpdate(q)) return { data: rows(w.slideUpdateSeq ? (w.slideUpdateSeq.shift() ?? 1) : (w.slideUpdateRows ?? 1)) };
     if (q.table === "name_reel_slides" && op(q, "maybeSingle")) return { data: "slideRow" in w ? w.slideRow : slide() };
+    if (q.table === "name_reel_slides" && w.slideList) return { data: w.slideList };
     if (q.table === "name_reel_slides") return { data: NAMES.map((n, i) => ({ name: n.name, meaning: n.meaning, position: i + 1, kind: "name" })) };
     if (q.table.startsWith("storage:")) return { data: (w.files?.[String(q.ops[0][1])] ?? []).map((name) => ({ name })) };
     return undefined;
@@ -222,12 +225,18 @@ describe("editing a reel", () => {
   });
 
   it("retry puts a reel that needs attention back in line with fresh tries", async () => {
+    world({ reelRow: reel({ status: "attention" }) });
     expect(await A.retryReelAction(REEL)).toEqual({ ok: true });
     const q = updates("name_reels")[0];
     expect(patchOf(q)).toEqual({ status: "making", attempts: 0, error: null, claimed_at: null });
     expect(q.ops).toContainEqual(["eq", "status", "attention"]);
-    world({ reelUpdateRows: 0 });
+    expect(updates("name_reel_slides")).toHaveLength(0);
+    expect(fake.removed).toEqual([]);
+    world({ reelRow: reel({ status: "attention" }), reelUpdateRows: 0 });
     expect((await A.retryReelAction(REEL)).ok).toBe(false);
+    world({ reelRow: reel({ status: "ready" }) });
+    expect(await A.retryReelAction(REEL)).toEqual({ ok: false, error: "This reel is not waiting for you, so there is nothing to retry." });
+    expect(updates("name_reels")).toHaveLength(0);
   });
 });
 
@@ -253,7 +262,7 @@ describe("a stale or locked reel", () => {
     for (const fb_state of ["published", "scheduled", "publishing"] as const) {
       world({ reelRow: reel({ fb_state }) });
       for (const r of [await A.swapReelNameAction(SLIDE), await A.remakeReelPhotoAction(SLIDE), await A.setSayAsAction(SLIDE, "Sia")]) {
-        expect(r).toEqual({ ok: false, error: "This reel is already on Facebook (or scheduled), so it can't be changed." });
+        expect(r).toEqual({ ok: false, error: "This reel is on Facebook, scheduled, or may already be there, so it can't be changed." });
       }
       expect(updates("name_reel_slides")).toHaveLength(0);
       expect(updates("name_reels")).toHaveLength(0);
@@ -319,5 +328,119 @@ describe("no action writes names.status", () => {
     await A.deleteReelAction(REEL);
     expect(updates("names").length).toBeGreaterThan(0);
     noStatusWrites();
+  });
+});
+
+describe("the files an edit replaces are removed from storage (best effort)", () => {
+  const removedPaths = () => fake.removed.flatMap((r) => { expect(r.bucket).toBe("name-reels"); return r.paths; });
+
+  it("remake photo removes the old photo and the old video, after the guarded writes", async () => {
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: true });
+    expect(removedPaths().sort()).toEqual(["photos/a.jpg", "video/x.mp4"]);
+  });
+  it("say-as removes the old voice line and the old video, never the photo", async () => {
+    expect(await A.setSayAsAction(SLIDE, "SEER-sha")).toEqual({ ok: true });
+    expect(removedPaths().sort()).toEqual(["video/x.mp4", "voice/a.mp3"]);
+  });
+  it("swap removes the old voice line and the old video", async () => {
+    pickNames.mockResolvedValueOnce({ kind: "ok", nameIds: [NAMES[5].id], style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
+    expect(await A.swapReelNameAction(SLIDE)).toEqual({ ok: true });
+    expect(removedPaths().sort()).toEqual(["video/x.mp4", "voice/a.mp3"]);
+  });
+  it("nothing is removed when the slide write was stale", async () => {
+    world({ slideUpdateRows: 0 });
+    expect((await A.remakeReelPhotoAction(SLIDE)).ok).toBe(false);
+    expect(fake.removed).toEqual([]);
+  });
+  it("the old photo goes even when the reel write is stale, but the video stays (the reel still has it)", async () => {
+    world({ reelUpdateRows: 0 });
+    expect((await A.remakeReelPhotoAction(SLIDE)).ok).toBe(false);
+    expect(removedPaths()).toEqual(["photos/a.jpg"]);
+  });
+  it("after a stale reel version it removes the video the fresh row had", async () => {
+    world({ reelUpdateSeq: [0, 1], reelRow: reel({ version: 4, video_path: "video/newer.mp4" }) });
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: true });
+    expect(removedPaths()).toContain("video/newer.mp4");
+    expect(removedPaths()).not.toContain("video/x.mp4");
+  });
+  it("a failed remove is only logged: the change stands", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const storage = fake.client.storage;
+    (fake.client as { storage: unknown }).storage = { from: (b: string) => ({ ...storage.from(b), remove: async () => ({ data: null, error: { message: "nope" } }) }) };
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: true });
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("could not remove"), expect.anything(), "nope");
+    (fake.client as { storage: unknown }).storage = { from: () => ({ remove: async () => { throw new Error("offline"); } }) };
+    expect(await A.setSayAsAction(SLIDE, "Sia")).toEqual({ ok: true });
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining("could not remove"), expect.anything(), "offline");
+    spy.mockRestore();
+  });
+});
+
+describe("the Facebook lock on edits", () => {
+  it("the re-render write needs the reel off Facebook (no state or failed)", async () => {
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: true });
+    const r = updates("name_reels").find((q) => "video_path" in patchOf(q))!;
+    expect(op(r, "or")).toEqual(["or", "fb_state.is.null,fb_state.eq.failed"]);
+  });
+  it("unsure (it may already be live) locks swap, remake, say-as and delete", async () => {
+    world({ reelRow: reel({ fb_state: "unsure" }) });
+    for (const r of [await A.swapReelNameAction(SLIDE), await A.remakeReelPhotoAction(SLIDE), await A.setSayAsAction(SLIDE, "Sia")]) {
+      expect(r).toEqual({ ok: false, error: "This reel is on Facebook, scheduled, or may already be there, so it can't be changed." });
+    }
+    expect(await A.deleteReelAction(REEL)).toEqual({ ok: false, error: expect.stringMatching(/may be there already.*can't be deleted/) });
+    expect(updates("name_reel_slides")).toHaveLength(0);
+    expect(updates("name_reels")).toHaveLength(0);
+    expect(fake.queries.some((q) => q.ops.some((o) => o[0] === "delete"))).toBe(false);
+  });
+  it("a reel posted from another tab during the name check is not changed, and the new name is put back", async () => {
+    pickNames.mockImplementationOnce(async () => {
+      w.reelRow = reel({ fb_state: "publishing" });
+      return { kind: "ok", nameIds: [NAMES[5].id], style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] };
+    });
+    expect(await A.swapReelNameAction(SLIDE)).toEqual({ ok: false, error: "This reel is on Facebook, scheduled, or may already be there, so it can't be changed." });
+    expect(updates("name_reel_slides")).toHaveLength(0);
+    expect(updates("names").map((q) => patchOf(q).name_reel_id)).toEqual([REEL, null]);
+    expect(fake.removed).toEqual([]);
+  });
+  it("a re-render that loses the race to a post says so", async () => {
+    world({ reelUpdateRows: 0 });
+    const inner = respond;
+    // the re-read after the stale write: another tab is posting it
+    respond = (q: Query) => (q.table === "name_reels" && op(q, "maybeSingle") && op(q, "select")![1] === "version, fb_state, video_path"
+      ? { data: reel({ fb_state: "publishing" }) } : inner(q));
+    expect(await A.remakeReelPhotoAction(SLIDE)).toEqual({ ok: false, error: "This reel is on Facebook, scheduled, or may already be there, so it can't be changed." });
+  });
+});
+
+describe("Try again with a new voice in Settings", () => {
+  const NEW = "NewVoice12345678";
+  const list = [{ id: ID(50), version: 2, voice_path: "voice/r/s0-k.mp3" }, { id: ID(51), version: 7, voice_path: "voice/r/s1-k.mp3" }, { id: ID(52), version: 1, voice_path: null }];
+
+  it("the reel takes the voice: every line is cleared with a version bump first, then the reel goes back in line under a new version", async () => {
+    world({ voice: NEW, reelRow: reel({ status: "attention", voice_id: VOICE }), slideList: list });
+    expect(await A.retryReelAction(REEL)).toEqual({ ok: true });
+    const slides = updates("name_reel_slides");
+    expect(slides.map(patchOf)).toEqual(list.map((s) => ({ voice_path: null, voice_seconds: null, voice_key: null, version: s.version + 1 })));
+    expect(slides.map((q) => q.ops.filter((o) => o[0] === "eq"))).toEqual(list.map((s) => [["eq", "id", s.id], ["eq", "version", s.version]]));
+    const [r] = updates("name_reels");
+    expect(patchOf(r)).toEqual({ voice_id: NEW, version: 4, video_path: null, status: "making", attempts: 0, error: null, claimed_at: null });
+    expect(r.ops.filter((o) => o[0] === "eq")).toEqual([["eq", "id", REEL], ["eq", "version", 3], ["eq", "status", "attention"]]);
+    // the slides are cleared while the reel still waits (the PC never takes a reel that needs attention)
+    expect(fake.queries.indexOf(r)).toBeGreaterThan(fake.queries.indexOf(slides.at(-1)!));
+    expect(fake.removed.flatMap((x) => x.paths).sort()).toEqual(["video/x.mp4", "voice/r/s0-k.mp3", "voice/r/s1-k.mp3"]);
+  });
+  it("a slide that changed meanwhile stops it: the reel keeps waiting (Try again again finishes it)", async () => {
+    world({ voice: NEW, reelRow: reel({ status: "attention", voice_id: VOICE }), slideList: list, slideUpdateSeq: [1, 0] });
+    expect(await A.retryReelAction(REEL)).toEqual({ ok: false, error: expect.stringContaining("just changed") });
+    expect(updates("name_reels")).toHaveLength(0);
+    expect(fake.removed.flatMap((x) => x.paths)).toEqual(["voice/r/s0-k.mp3"]);
+  });
+  it("the same voice, or no voice in Settings, is a plain Try again", async () => {
+    for (const voice of [VOICE, null]) {
+      world({ voice, reelRow: reel({ status: "attention", voice_id: VOICE }), slideList: list });
+      expect(await A.retryReelAction(REEL)).toEqual({ ok: true });
+      expect(updates("name_reel_slides")).toHaveLength(0);
+      expect(patchOf(updates("name_reels")[0])).toEqual({ status: "making", attempts: 0, error: null, claimed_at: null });
+    }
   });
 });

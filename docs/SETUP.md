@@ -256,7 +256,7 @@ Do these in order:
 4. Supabase **SQL Editor**: paste and run `supabase/migrations/026_name_reels.sql`. It needs `025` first and says so if you skipped it.
 5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.0.
 6. ComfyUI: these four ACE-Step 1.5 files must be in its models folder (the music step names the missing one): `acestep_v1.5_turbo.safetensors`, `qwen_0.6b_ace15.safetensors`, `qwen_1.7b_ace15.safetensors` and `ace_1.5_vae.safetensors`.
-7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**.
+7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**. If it says your PC couldn't make a sample, fix what it says, then press **Try again** there.
 8. **Reels** > **New reel**.
 
 Optional first check (a sample reel): with the key added and ComfyUI open, open a terminal in the `worker` folder and run `python reel_look_test.py --env worker.env --voice <your voice ID>`. The MP4 lands in `OneDrive\Pictures\Unique Names\Reels`. Nothing is posted and the database is only read.
@@ -264,7 +264,7 @@ Optional first check (a sample reel): with the key added and ComfyUI open, open 
 Posting a reel:
 - Open the reel and use **Post now**, or **Schedule** and pick a date and time (the same window as posts). A scheduled reel stays on Facebook, so the PC and the app can be off.
 - Scheduling reels has not been tried on your Page yet. Your first **Schedule** is the live check. If Facebook refuses it, the panel shows Facebook's message, and **Post now** still works.
-- If a reel stops with a plain message (for example "out of credits" or "no voice"), fix it, then press **Try again**.
+- If a reel stops with a plain message (for example "out of credits" or "no voice"), fix it, then press **Try again**. After you change `worker/worker.env`, restart the worker first (Task Scheduler: **End**, then **Run**): it reads the key only when it starts.
 
 Cautions:
 - Costs: about 400 ElevenLabs credits per reel. The Claude name check costs a few cents.

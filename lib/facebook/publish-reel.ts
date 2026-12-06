@@ -15,6 +15,7 @@ import { NOT_CONNECTED, explain, type PublishErrorKind, type PublishResult } fro
 /** The signed link Facebook fetches the video from. */
 const LINK_TTL_S = 3600;
 const NOT_MADE = "This reel is not ready yet. Wait for the video to be made, then post.";
+const REMADE = "This reel was just changed, so its video is being made again. Wait for the new video, then post.";
 const UNSURE = "Facebook didn't answer while the reel was being created, so it may or may not be on your Page. Check your Page first, and use Retry anyway only if it isn't there.";
 
 const no = (error: string, errorKind: PublishErrorKind): PublishResult => ({ ok: false, error, errorKind });
@@ -60,15 +61,21 @@ export async function publishReel(sb: SupabaseClient, reelId: string, input: {
     if (saveErr || !saved?.length) return no(`Could not save the caption: ${saveErr?.message ?? "Reel not found."} Nothing was posted.`, "db");
   }
 
-  // The lock: from "no Facebook reel yet" only (unsure only on purpose; a stale 'publishing' counts as unsure).
+  // The lock: from "no Facebook reel yet" only (unsure only on purpose; a stale 'publishing' counts as unsure), and only
+  // while the reel is still ready with the very video read above (an edit in another tab clears it to make it again).
   const staleBefore = new Date(Date.now() - STALE_PUBLISHING_MS).toISOString();
   const from = ["fb_state.is.null", "fb_state.eq.failed", ...(input.retryUnsure ? ["fb_state.eq.unsure", `and(fb_state.eq.publishing,fb_attempt_at.lt.${staleBefore})`] : [])];
   const { data: locked, error: lockErr } = await sb.from("name_reels")
     .update({ fb_state: "publishing", fb_attempt_at: new Date().toISOString(), fb_error: null })
-    .eq("id", reelId).or(from.join(",")).select("id");
+    .eq("id", reelId).eq("status", "ready").eq("video_path", r.video_path).or(from.join(",")).select("id");
   if (lockErr) return no(lockErr.message, "db");
   if (!locked?.length) {
-    return no(r.fb_state === "unsure" || r.fb_state === "publishing"
+    // Why it was not taken: the reel as it is now.
+    const { data: nowRow } = await sb.from("name_reels").select("status, video_path, fb_state").eq("id", reelId).maybeSingle();
+    const now = (nowRow ?? r) as Pick<NameReelRow, "status" | "video_path" | "fb_state">;
+    if (now.fb_state === "published" || now.fb_state === "scheduled") return no("This reel is already on Facebook.", "invalid");
+    if (now.status !== "ready" || now.video_path !== r.video_path) return no(REMADE, "invalid");
+    return no(now.fb_state === "unsure" || now.fb_state === "publishing"
       ? "This reel may already be on Facebook. Check your Page, then use Retry anyway if it isn't there."
       : "This reel is being sent to Facebook right now. Reload the page in a moment.", "invalid");
   }

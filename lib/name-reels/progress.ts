@@ -27,11 +27,14 @@ export function reelProgress(reel: ReelProgressInput, slides: ProgressSlide[]): 
   return { voice, photos, total: REEL_SLIDES, music, video, step };
 }
 
-/** The reel is on Facebook, or going there: its slides can no longer be changed (the server refuses it too). */
-const LOCKED = new Set<NameReelFbState>(["published", "scheduled", "publishing"]);
+/**
+ * The reel is on Facebook, going there, or may be there already (unsure: Facebook did not answer while it was being
+ * posted): its slides can no longer be changed and it cannot be deleted here (the server refuses both too).
+ */
+const LOCKED = new Set<NameReelFbState>(["published", "scheduled", "publishing", "unsure"]);
 export const onFacebook = (reel: Pick<NameReelRow, "fb_state">) => !!reel.fb_state && LOCKED.has(reel.fb_state);
 
-/** A reel on Facebook (posted, scheduled or being sent) cannot be deleted here; the server refuses it too. */
+/** A reel on Facebook (posted, scheduled, being sent, or maybe there) cannot be deleted here; the server refuses it too. */
 export const canDeleteReel = (reel: Pick<NameReelRow, "fb_state">) => !onFacebook(reel);
 
 export type ReelChip =

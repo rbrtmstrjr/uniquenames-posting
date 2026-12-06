@@ -22,6 +22,7 @@ import { deleteReelAction, retryReelAction, rewriteReelCaptionAction, saveReelCa
 import { canDeleteReel, onFacebook, reelChip, reelProgress } from "@/lib/name-reels/progress";
 
 const byPosition = (a: NameReelSlideRow, b: NameReelSlideRow) => a.position - b.position;
+export const VIDEO_REMOVED = "The video was removed from storage 2 days after posting. Your PC copy is in OneDrive\\Pictures\\Unique Names\\Reels.";
 
 /** The reel's caption: saved when the box loses focus or Save is pressed; Rewrite asks for a new one. Stays editable on Facebook. */
 function ReelCaption({ reelId, initial, onText }: { reelId: string; initial: string; onText: (text: string) => void }) {
@@ -89,11 +90,13 @@ export function ReelDetail({ reel: initialReel, initialSlides, facebookConnected
   const patchReel = useCallback((p: Partial<NameReelRow>) => setReels((prev) => prev.map((x) => (x.id === initialReel.id ? { ...x, ...p } : x))), [setReels, initialReel.id]);
   const [captionDraft, setCaptionDraft] = useState(initialReel.caption ?? "");
   const now = useNow(30_000);
-  const urlFor = useSignedUrls([...slides.map((s) => s.photo_path), reel.video_path], "name-reels");
+  // Cleaned up 2 days after posting: only the hook photo is still in storage (the PC keeps the video).
+  const filesRemoved = !!reel.files_removed_at;
+  const urlFor = useSignedUrls([...slides.map((s) => (filesRemoved && s.kind !== "hook" ? null : s.photo_path)), filesRemoved ? null : reel.video_path], "name-reels");
   const progress = reelProgress(reel, slides);
   const chip = reelChip(reel, progress, now);
   const locked = onFacebook(reel);
-  const videoUrl = reel.status === "ready" && reel.video_path ? urlFor(reel.video_path) : undefined;
+  const videoUrl = !filesRemoved && reel.status === "ready" && reel.video_path ? urlFor(reel.video_path) : undefined;
   const [working, setWorking] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -140,10 +143,11 @@ export function ReelDetail({ reel: initialReel, initialSlides, facebookConnected
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <Panel title="Slides">
-          {locked && <p className="mb-3 text-xs font-semibold text-warn-text">This reel is already on Facebook (or scheduled), so its slides can&apos;t be changed.</p>}
+          {locked && <p className="mb-3 text-xs font-semibold text-warn-text">This reel is on Facebook, scheduled, or may already be there, so its slides can&apos;t be changed.</p>}
           <ul className="space-y-2.5">
             {slides.map((s) => (
-              <SlideRow key={`${s.id}:${s.version}`} slide={s} photoUrl={urlFor(s.photo_path)} locked={locked} working={working} onWorking={setWorking} />
+              <SlideRow key={`${s.id}:${s.version}`} slide={s} photoUrl={urlFor(s.photo_path)} locked={locked} working={working} onWorking={setWorking}
+                filesRemoved={filesRemoved} />
             ))}
           </ul>
         </Panel>
@@ -153,7 +157,7 @@ export function ReelDetail({ reel: initialReel, initialSlides, facebookConnected
             {videoUrl
               ? <video key={reel.video_path} src={videoUrl} controls playsInline preload="metadata" className="mx-auto aspect-[9/16] max-h-[70vh] w-auto rounded-xl bg-black" />
               : <div className="mx-auto grid aspect-[9/16] max-h-[70vh] w-full max-w-60 place-items-center rounded-xl bg-surface-2 p-4 text-center text-sm text-muted">
-                {reel.status === "making" ? "The video shows here when it is ready." : reel.status === "attention" ? "There is no video yet." : "Loading the video…"}
+                {filesRemoved ? VIDEO_REMOVED : reel.status === "making" ? "The video shows here when it is ready." : reel.status === "attention" ? "There is no video yet." : "Loading the video…"}
               </div>}
           </Panel>
           <Panel title="Facebook">
