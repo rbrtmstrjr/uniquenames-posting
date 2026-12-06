@@ -272,15 +272,16 @@ Do these in this order:
    names.
 
 ## US names (2026-11-24)
-No new keys. Names now aim at the US, Canada, the UK and Australia (US rank 101 to 2,000, 5,000 for letters with few
+No new keys. Names now aim at the US, Canada, the UK and Australia (common and modern names: the US top 2,000 including the top 100, 5,000 for letters with few
 names). AI suggestions and Autopilot use only those names. Two-word names: both words must be on the US list (the first
-name not in the top 100).
+the top 100 is fine).
 1. Run `supabase/migrations/024_us_names_shop.sql` in the Supabase SQL Editor after this update (safe to run twice).
    It keeps the skipped names in the shop count. Until then the shop count is just lower.
 2. Open the Names page and press **Check names against the US list** once. Autopilot keeps using library names until
    you do.
-3. It says how many available and pending names are not US names ("N names aren't US names (M checked). Skip them?").
-   Pending names are checked too. Press **Skip them** to go ahead, or **Cancel** to change nothing.
+3. It says how many available and pending names are not US names and how many skipped "Not a US name" names pass now
+   ("N names aren't US names. M skipped names can come back. (K checked) Apply?"). Pending names are checked too.
+   Press **Apply** to skip the first and bring back the second, or **Cancel** to change nothing.
 4. Skipped names show "Not a US name" on the Skip filter. Press Use again to bring one back; it is not skipped again.
    Skipped names stay in the names PDF and the shop count: they only stop being used in posts.
 5. Names you add yourself (Add name, Paste many) are never checked. Used names and posts already made are not touched.

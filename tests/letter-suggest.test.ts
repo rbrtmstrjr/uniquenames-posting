@@ -99,7 +99,7 @@ describe("letterPrompt", () => {
     expect(two).toContain("The page has no two-word girl names starting with K yet.");
     expect(LETTER_SYSTEM).toMatch(/Never invent a name/);
     expect(LETTER_SYSTEM).toMatch(/attested/);
-    expect(LETTER_SYSTEM).toMatch(/top 100/);
+    expect(LETTER_SYSTEM).toMatch(/Common and modern/);
     expect(LETTER_SYSTEM).toMatch(/standard accepted etymological meaning/);
     expect(LETTER_SYSTEM).toMatch(/2 to 6 plain English words/);
     expect(LETTER_SYSTEM).toMatch(/"the fifth born"/);

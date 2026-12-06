@@ -24,9 +24,9 @@ describe("the US list", () => {
     expect(H.rank("Anne-Marie", "girl")).toBe(900);
     expect(H.rank("D'Angelo", "boy")).toBe(700);
   });
-  it("101 to 2,000 for a letter with enough names", () => {
+  it("1 to 2,000 for a letter with enough names (common and modern: the top 100 passes)", () => {
     expect(L.isUsName("Vivienne", "girl")).toBe(true);
-    expect(L.isUsName("Olivia", "girl")).toBe(false); // top 100
+    expect(L.isUsName("Olivia", "girl")).toBe(true); // top 100
     expect(L.isUsName("Nobody", "girl")).toBe(false); // not on the list
   });
   it("a letter with fewer than 25 names in range widens to 5,000", () => {
@@ -34,20 +34,20 @@ describe("the US list", () => {
     expect(L.isUsName("Vikram", "boy")).toBe(true);
     expect(L.maxRankFor("v", "girl")).toBe(2000); // 30+ girls' V names in range
   });
-  it("two-word: both words top 5,000, first not top 100", () => {
+  it("two-word: both words top 5,000, no top-100 floor", () => {
     expect(L.isUsTwoWord("Vivienne Rose", "girl")).toBe(true);
-    expect(L.isUsTwoWord("Olivia Rose", "girl")).toBe(false);
+    expect(L.isUsTwoWord("Olivia Rose", "girl")).toBe(true);
     expect(L.isUsTwoWord("Vivienne Nobody", "girl")).toBe(false);
     expect(L.isUsTwoWord("Vivienne", "girl")).toBe(false);
   });
-  it("usPool counts a letter's names ranked 101 to 2,000 only, never the widened range", () => {
-    expect(L.usPool("V", "girl")).toBe(32); // Vivienne, Vera and 30 more in 101..2000
+  it("usPool counts a letter's names ranked 1 to 2,000 only, never the widened range", () => {
+    expect(L.usPool("V", "girl")).toBe(32); // Olivia is not a V; Vivienne, Vera and 30 more in 1..2000
     expect(L.usPool("v", "boy")).toBe(1); // Victor 500; not Vikram 4000, though boys' V widens to 5,000 for isUsName
     expect(L.maxRankFor("V", "boy")).toBe(5000);
-    expect(L.usPool("O", "girl")).toBe(0); // Olivia is top 100
+    expect(L.usPool("O", "girl")).toBe(1); // Olivia, top 100, counts now
     expect(US_LETTER_POOL_MIN).toBe(16);
   });
-  it("usLetterOk: both genders need 16 names ranked 101-2,000 (real list: exactly Q, U and X are skipped)", () => {
+  it("usLetterOk: both genders need 16 names ranked 1-2,000 (real list: exactly Q, U and X are skipped)", () => {
     const AZ = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
     expect(AZ.filter((l) => !usLetterOk(l))).toEqual(["Q", "U", "X"]);
     for (const l of ["Y", "Z", "V", "W", "K", "J"]) expect([l, usLetterOk(l)]).toEqual([l, true]);
@@ -68,6 +68,11 @@ describe("the US list", () => {
       expect([k, US_LIST.rank(k, "girl"), US_LIST.rank(k, "boy")]).toEqual([k, null, null]);
     }
   });
+  it("a top-100 name is a US name; a two-word name with one passes; usCandidates reaches rank 1 (real list)", () => {
+    expect(US_LIST.isUsName("Olivia", "girl")).toBe(true);
+    expect(US_LIST.isUsTwoWord("Olivia Rose", "girl")).toBe(true);
+    expect(usCandidates("girl", { letter: "O", exclude: [], limit: 5000 })).toContain("Olivia");
+  });
   it("the real list has both genders and recent years", () => {
     expect(US_LIST.latestYear).toBeGreaterThanOrEqual(2023);
     expect(US_LIST.rank("Olivia", "girl")).toBeLessThanOrEqual(10);
@@ -76,23 +81,23 @@ describe("the US list", () => {
   });
   describe("usCandidates (the names the AI picks from)", () => {
     const seeded = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-    it("with a letter: names starting with it, ranked 101 up to the letter's range, display-cased", () => {
+    it("with a letter: names starting with it, ranked 1 up to the letter's range, display-cased", () => {
       const v = L.usCandidates("girl", { letter: "v", exclude: [], rng: seeded(1) });
       expect([...v].sort()).toEqual(["Vera", "Vivienne", ...Array.from({ length: 30 }, (_, k) => `Vx${k}`)].sort());
       // boys' V is short (1 name in 101..2,000), so it widens to 5,000 like isUsName: Victor and Vikram
       expect([...L.usCandidates("boy", { letter: "V", exclude: [] })].sort()).toEqual(["Victor", "Vikram"]);
-      expect(L.usCandidates("girl", { letter: "O", exclude: [] })).toEqual([]); // Olivia is top 100
+      expect(L.usCandidates("girl", { letter: "O", exclude: [] })).toEqual(["Olivia"]); // top 100 is allowed
     });
-    it("without a letter: every name ranked 101 to 2,000 (never the widened range)", () => {
-      expect([...L.usCandidates("boy", { exclude: [] })].sort()).toEqual(["Victor"]); // James top 100, Vikram 4,000
+    it("without a letter: every name ranked 1 to 2,000 (never the widened range)", () => {
+      expect([...L.usCandidates("boy", { exclude: [] })].sort()).toEqual(["James", "Victor"]); // Vikram 4,000 is out
       const all = L.usCandidates("girl", { exclude: [] });
-      expect(all).toHaveLength(34); // Vivienne, Vera, Zoe, Rose + 30; not Olivia
+      expect(all).toHaveLength(35); // Olivia, Vivienne, Vera, Zoe, Rose + 30
       expect(all).toContain("Zoe");
-      expect(all).not.toContain("Olivia");
+      expect(all).toContain("Olivia");
     });
     it("leaves out the library's names (any case, any accents)", () => {
       const r = L.usCandidates("girl", { exclude: ["VIVIENNE", " Zoë ", "vera", "Nobody"] });
-      expect(r).toHaveLength(31);
+      expect(r).toHaveLength(32);
       for (const n of ["Vivienne", "Zoe", "Vera"]) expect(r).not.toContain(n);
       expect(L.usCandidates("girl", { letter: "Z", exclude: new Set(["zoe"]) })).toEqual([]);
     });
@@ -104,14 +109,14 @@ describe("the US list", () => {
       expect(L.usCandidates("girl", { letter: "V", exclude: [], limit: 5, rng: seeded(4) })).not.toEqual(five);
       expect(usCandidates("girl", { letter: "A", exclude: [] })).toHaveLength(150);
       expect(usCandidates("boy", { exclude: [] })).toHaveLength(300);
-      expect(usCandidates("girl", { letter: "Z", exclude: ["Zora"] })).toHaveLength(44); // 45 girls' Z names in 101..2,000
+      expect(usCandidates("girl", { letter: "Z", exclude: ["Zora"] })).toHaveLength(46); // 47 girls' Z names in 1..2,000
       for (const n of usCandidates("girl", { letter: "Z", exclude: [] })) {
         expect([n, US_LIST.isUsName(n, "girl", "Z"), n === n.charAt(0).toUpperCase() + n.slice(1).toLowerCase()]).toEqual([n, true, true]);
       }
     });
   });
   it("keepUsNames drops names outside the range (Unique Names)", () => {
-    const r = keepUsNames([{ name: "Olivia" }, { name: "Vivienne" }, { name: "Vikram" }], "girl", { style: "single" });
+    const r = keepUsNames([{ name: "Nobody" }, { name: "Vivienne" }, { name: "Vikram" }], "girl", { style: "single" });
     expect(r.kept.map((n) => n.name)).toEqual(["Vivienne"]);
     expect(r.dropped).toBe(2);
   });

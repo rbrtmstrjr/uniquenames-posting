@@ -21,17 +21,17 @@ const open = () => fireEvent.click(screen.getByRole("button", { name: "Check nam
 
 describe("UsCheck", () => {
   it("previews, then skips on confirm", async () => {
-    preview.mockResolvedValue({ ok: true, skip: 12, checked: 300 });
-    apply.mockResolvedValue({ ok: true, skipped: 12 });
+    preview.mockResolvedValue({ ok: true, skip: 12, restore: 0, checked: 300 });
+    apply.mockResolvedValue({ ok: true, skipped: 12, restored: 0 });
     render(<UsCheck />);
     open();
-    expect(await screen.findByText("12 names aren't US names (300 checked). Skip them?")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Skip them" }));
-    expect(await screen.findByText("12 names skipped.")).toBeTruthy();
+    expect(await screen.findByText("12 names aren't US names. (300 checked) Apply?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("12 names skipped, 0 brought back.")).toBeTruthy();
     expect(apply).toHaveBeenCalledTimes(1);
   });
   it("Cancel closes the confirm without applying", async () => {
-    preview.mockResolvedValue({ ok: true, skip: 3, checked: 10 });
+    preview.mockResolvedValue({ ok: true, skip: 3, restore: 0, checked: 10 });
     render(<UsCheck />);
     open();
     await screen.findByText(/aren't US names/);
@@ -40,20 +40,26 @@ describe("UsCheck", () => {
     expect(apply).not.toHaveBeenCalled();
   });
   it("says so when nothing needs skipping", async () => {
-    preview.mockResolvedValue({ ok: true, skip: 0, checked: 40 });
+    preview.mockResolvedValue({ ok: true, skip: 0, restore: 0, checked: 40 });
     render(<UsCheck />);
     open();
-    expect(await screen.findByText("Every available and pending name is a US name.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Skip them" })).toBeNull();
+    expect(await screen.findByText("Every available name is a US name.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   });
   it("one name: singular wording", async () => {
-    preview.mockResolvedValue({ ok: true, skip: 1, checked: 300 });
-    apply.mockResolvedValue({ ok: true, skipped: 1 });
+    preview.mockResolvedValue({ ok: true, skip: 1, restore: 1, checked: 300 });
+    apply.mockResolvedValue({ ok: true, skipped: 1, restored: 1 });
     render(<UsCheck />);
     open();
-    expect(await screen.findByText("1 name isn't a US name (300 checked). Skip it?")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Skip it" }));
-    expect(await screen.findByText("1 name skipped.")).toBeTruthy();
+    expect(await screen.findByText("1 name isn't a US name. 1 skipped name can come back. (300 checked) Apply?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("1 name skipped, 1 brought back.")).toBeTruthy();
+  });
+  it("only names to bring back: just that sentence, plural", async () => {
+    preview.mockResolvedValue({ ok: true, skip: 0, restore: 4, checked: 9 });
+    render(<UsCheck />);
+    open();
+    expect(await screen.findByText("4 skipped names can come back. (9 checked) Apply?")).toBeTruthy();
   });
 });
 
@@ -67,11 +73,12 @@ describe("NamesTable US rank", () => {
     expect(screen.getByText("US #172")).toBeTruthy();
     expect(screen.getByText("Not on the US list")).toBeTruthy();
   });
-  it("a top-100 name says it is too common (100 is, 101 is not)", () => {
+  it("a top-100 name shows just its rank, no too-common note", () => {
     render(<NamesTable names={[row("Olivia"), row("Margot"), row("Willa")]} usRanks={{ Olivia: 5, Margot: 100, Willa: 101 }} />);
-    expect(screen.getByText("US #5 · too common")).toBeTruthy();
-    expect(screen.getByText("US #100 · too common")).toBeTruthy();
+    expect(screen.getByText("US #5")).toBeTruthy();
+    expect(screen.getByText("US #100")).toBeTruthy();
     expect(screen.getByText("US #101")).toBeTruthy();
+    expect(screen.queryByText(/too common/)).toBeNull();
   });
   it("shows nothing when no ranks are passed", () => {
     render(<NamesTable names={[row("Vivienne")]} />);

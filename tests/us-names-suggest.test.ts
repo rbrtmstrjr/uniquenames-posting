@@ -57,7 +57,7 @@ describe("the AI picks from the US list (Unique Names)", () => {
     generateJson.mockResolvedValueOnce({ ok: true, data: [] });
     await suggestForLetter({ gender: "girl", style: "single", letter: "Z", count: 8, existing: ["Zelda"], allNames: ["Zelda", "Willa"] });
     const offered = offeredIn(promptOf());
-    expect(offered).toHaveLength(44); // the 45 girls' Z names ranked 101-2,000, less Zelda
+    expect(offered).toHaveLength(46); // the 47 girls' Z names ranked 1-2,000, less Zelda
     expect(offered).toContain("Zora");
     expect(offered).not.toContain("Zelda");
   });
@@ -119,7 +119,7 @@ it("the fixtures are what the tests assume (real SSA data)", () => {
   expect(US_LIST.isUsName("Vivienne", "girl", "V")).toBe(true);
   expect(US_LIST.isUsName("Willa", "girl")).toBe(true);
   expect(US_LIST.isUsName("Sakura", "girl")).toBe(false);
-  expect(US_LIST.isUsName("Olivia", "girl")).toBe(false);
+  expect(US_LIST.isUsName("Olivia", "girl")).toBe(true);
   expect(US_LIST.isUsName("Vikram", "girl", "V")).toBe(false);
   expect(US_LIST.isUsName("Desmond", "boy")).toBe(true);
   expect(US_LIST.isUsTwoWord("Soren Lennox", "boy")).toBe(true);
@@ -164,9 +164,9 @@ describe("suggestNamesAction", () => {
       { name: "Sakura", meaning: "cherry blossom tree" },
     ] });
     const r = await suggestNamesAction({ gender: "girl", style: "single", count: 5 });
-    expect(r).toMatchObject({ ok: true, added: 1 });
+    expect(r).toMatchObject({ ok: true, added: 2 });
     const rows = fake.queries.find((q) => op(q, "insert"))?.ops.find((o) => o[0] === "insert")?.[1] as { name: string }[];
-    expect(rows.map((x) => x.name)).toEqual(["Willa"]);
+    expect(rows.map((x) => x.name)).toEqual(["Olivia", "Willa"]); // the top 100 is allowed now
     expect(r.ok && r.invalid).toBeGreaterThanOrEqual(1);
   });
 });
@@ -197,7 +197,7 @@ describe("cardNameIdeasAction", () => {
       if (q.table === "names") return { data: [{ name: "Willa", gender: "girl", style: "single" }] };
       return undefined;
     };
-    generateJson.mockResolvedValueOnce({ ok: true, data: [{ name: "Sakura", meaning: "cherry blossom tree" }, { name: "Olivia", meaning: "the olive tree" }] });
+    generateJson.mockResolvedValueOnce({ ok: true, data: [{ name: "Sakura", meaning: "cherry blossom tree" }, { name: "Zzzqx", meaning: "the olive tree" }] });
     expect(await cardNameIdeasAction(CARD)).toEqual({ ok: false, error: "None of the ideas were US names. Try again." });
     // every idea is already a name: the old message
     generateJson.mockResolvedValueOnce({ ok: true, data: [{ name: "Willa", meaning: "resolute protector" }] });
@@ -249,9 +249,19 @@ describe("prompts", () => {
     expect(NAMES_JUDGE_SYSTEM).toContain("a mom in the US, Canada, the UK or Australia");
     expect(NAMES_JUDGE_SYSTEM).toContain("an English-speaking family");
   });
+  it("common and modern: no prompt bans the top 100, all say Caribbean; the judge only turns down weird names", () => {
+    for (const s of [NAMES_SYSTEM, LETTER_SYSTEM, INITIALS_SYSTEM]) {
+      expect(s).not.toContain("top 100");
+      expect(s).toContain("Caribbean");
+    }
+    for (const s of [NAMES_SYSTEM, LETTER_SYSTEM]) expect(s).toContain("Common and modern");
+    expect(NAMES_JUDGE_SYSTEM).toContain("looks weird, or is an odd spelling of a common name");
+    expect(NAMES_JUDGE_SYSTEM).toContain("Caribbean (like Jamaican)");
+    expect(NAMES_JUDGE_SYSTEM).not.toContain("so rare that almost nobody has it");
+  });
   it("the names check turns down names mainly from other regions, never Hebrew or Biblical ones (brief 2026-11-25)", () => {
     expect(NAMES_JUDGE_SYSTEM.split("\n")).toContain(
-      "- it is mainly a South Asian (Indian, Pakistani, Bangladeshi), Arabic, Persian or Turkish, East Asian (Chinese, Japanese, Korean, Vietnamese) or African name, even if some US parents use it. Hebrew and Biblical, Greek, Latin, European, Celtic and Spanish or Latin American names are fine: they are common in the US, Canada, the UK and Australia",
+      "- it is mainly a South Asian (Indian, Pakistani, Bangladeshi), Arabic, Persian or Turkish, East Asian (Chinese, Japanese, Korean, Vietnamese) or African or Caribbean (like Jamaican) name, even if some US parents use it. Hebrew and Biblical, Greek, Latin, European, Celtic and Spanish or Latin American names are fine: they are common in the US, Canada, the UK and Australia",
     );
     expect(NAMES_JUDGE_SYSTEM).toContain("Hebrew and Biblical");
     expect(NAMES_JUDGE_SYSTEM).not.toContain("Middle East");
@@ -260,13 +270,13 @@ describe("prompts", () => {
     const p = initialsPrompt({ gender: "girl", initials: "YZ", count: 6, existing: [] });
     for (const s of [NAMES_SYSTEM, LETTER_SYSTEM, INITIALS_SYSTEM, p]) expect(s).not.toContain("the Middle East");
     for (const s of [NAMES_SYSTEM, LETTER_SYSTEM, INITIALS_SYSTEM]) {
-      expect(s).toContain("never names used mainly in South Asia, the Arab world, Iran or Turkey, East Asia or Africa".replace(/^never/, s === LETTER_SYSTEM ? "Never" : "never"));
+      expect(s).toContain("never names used mainly in South Asia, the Arab world, Iran or Turkey, East Asia, Africa or the Caribbean".replace(/^never/, s === LETTER_SYSTEM ? "Never" : "never"));
     }
   });
-  it("initials: US name traditions, the US top 100 only, no rare-initial exception", () => {
+  it("initials: US name traditions, no top-100 rule, no rare-initial exception", () => {
     expect(INITIALS_SYSTEM).toContain("from the name traditions common in the US, Canada, the UK and Australia");
     expect(INITIALS_SYSTEM).not.toContain("from any culture");
-    expect(INITIALS_SYSTEM).toContain("Never use a name in the US top 100 for that gender");
+    expect(INITIALS_SYSTEM).not.toContain("Never use a name in the US top 100");
     expect(INITIALS_SYSTEM).not.toContain("Philippine top 100");
     expect(INITIALS_SYSTEM).not.toContain("unless its initial is Q, U, X, Y or Z");
     const p = initialsPrompt({ gender: "girl", initials: "AR", count: 6, existing: [] });
