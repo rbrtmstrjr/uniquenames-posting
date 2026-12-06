@@ -7,7 +7,6 @@ import { brandCss } from "@/packs/theme";
 import { validateTagList } from "@/lib/captions/hashtags";
 import { parseCtaMessages, validateCtaMessages } from "@/lib/cta/messages";
 import { CAPTION_STYLES } from "@/lib/captions/styles";
-import { REEL_FORMATS } from "@/lib/reels/formats";
 import catalog from "@/lib/fonts/catalog.json";
 
 // Name Nest (@namenest): a US-only parenting page (spec 2026-10-10-niche-packs-name-nest-design + the owner's
@@ -20,17 +19,12 @@ const root = join(__dirname, "..");
 /** Every string of the pack that reaches an AI prompt. */
 function promptTexts(p: NichePack): Record<string, string> {
   const out: Record<string, string> = {
-    postSystem: p.captions.postSystem(240), reelSystem: p.captions.reelSystem(300),
+    postSystem: p.captions.postSystem(240),
     namesSystem: p.suggest.namesSystem({ min: 2, max: 6 }), namesDefaultVibe: p.suggest.namesDefaultVibe,
     themesSystem: p.suggest.themesSystem, themesDefaultVibe: p.suggest.themesDefaultVibe, letterSystem: p.suggest.letterSystem,
-    scriptSystem: p.reels.scriptSystem, autoTopic: p.reels.autoTopic, castPeople: p.reels.castPeople, castDolls: p.reels.castDolls,
-    crayonStory: p.reels.crayonStory, redThreadStory: p.reels.redThreadStory, ideasSystem: p.reels.ideasSystem,
-    voiceRefText: p.reels.voiceRefText, threadDistance: p.reels.threadDistance ?? "",
     looks: [...p.cards.looks, ...p.cards.childLooks].join("\n"),
   };
   for (const s of CAPTION_STYLES) { out[`style:${s}:boy`] = p.captions.styleGuide[s]("boy"); out[`style:${s}:girl`] = p.captions.styleGuide[s]("girl"); }
-  for (const f of REEL_FORMATS) out[`hint:${f}`] = p.reels.formatHints[f];
-  for (const t of p.reels.topics) out[`topic:${t.id}`] = [t.topic, ...(t.facts ?? []), t.safety ?? "", t.anchor ?? ""].join("\n");
   return out;
 }
 
@@ -42,16 +36,11 @@ describe("name-nest: US-only prompts", () => {
     for (const [k, v] of Object.entries(promptTexts(NN))) expect([k, v.match(NON_US)?.[0] ?? null]).toEqual([k, null]);
   });
 
-  it("speaks to American families, in American English, with the Tagalog and jargon bans kept", () => {
+  it("speaks to American families, in American English, with the Tagalog ban kept", () => {
     const t = promptTexts(NN);
-    for (const k of ["postSystem", "reelSystem", "scriptSystem", "ideasSystem"]) {
-      expect([k, /United States|American/.test(t[k])]).toEqual([k, true]);
-      expect([k, /Tagalog/.test(t[k])]).toEqual([k, true]);
-    }
-    expect(t.scriptSystem).toMatch(/US spelling/);
-    expect(t.scriptSystem).toMatch(/°F/);
-    expect(t.scriptSystem).toMatch(/traveling for work or deployed/);
-    expect(t.scriptSystem).toMatch(/affect labeling/); // the jargon ban
+    expect(t.postSystem).toMatch(/United States|American/);
+    expect(t.postSystem).toMatch(/US spelling/);
+    expect(t.postSystem).toMatch(/Tagalog/);
     expect(t.postSystem).toMatch(/@namenest/);
     expect(t.postSystem).not.toMatch(/@unique_names/);
   });
@@ -59,36 +48,6 @@ describe("name-nest: US-only prompts", () => {
   it("the post caption may use a name's origin and US rank, only as given", () => {
     expect(NN.captions.postSystem(240)).toMatch(/origin, a rank or a fact/);
     expect(NN.captions.styleGuide.fact("girl")).toMatch(/US rank/);
-  });
-});
-
-describe("name-nest: reel topic bank", () => {
-  const topics = NN.reels.topics;
-  it("unique ids; the overseas-parent idea is dropped; the US topics are in", () => {
-    expect(new Set(topics.map((t) => t.id)).size).toBe(topics.length);
-    expect(topics.find((t) => t.id === "parent-abroad")).toBeUndefined();
-    const us = ["daycare-dropoff", "car-seat-basics", "puffy-coat-car-seat", "look-before-you-lock", "halloween-candy", "thanksgiving-toddler",
-      "back-to-school-mornings", "pool-water-watcher", "baby-sun-shade", "fourth-of-july-sparklers", "kindergarten-first-day", "holiday-gifts",
-      "daylight-saving-bedtime", "checkout-meltdown", "snow-day"];
-    for (const id of us) expect([id, !!topics.find((t) => t.id === id)]).toEqual([id, true]);
-    expect(topics.length).toBeGreaterThanOrEqual(UN.reels.topics.length + 14);
-  });
-
-  it("every health topic carries vetted facts and a safety line; US facts use °F / degrees Fahrenheit and feet", () => {
-    for (const t of topics.filter((x) => x.health)) {
-      expect([t.id, (t.facts ?? []).length >= 3 && (t.facts ?? []).length <= 5, !!t.safety]).toEqual([t.id, true, true]);
-      // the engine's rule (tests/reel-formats): a short safety line that names the doctor
-      expect([t.id, /\b(doctor|pediatrician)\b/i.test(t.safety!), t.safety!.split(/\s+/).length <= 15]).toEqual([t.id, true, true]);
-      for (const f of t.facts ?? []) expect([t.id, /°C|celsius|metres?|meters?|\bkm\b/i.test(f)]).toEqual([t.id, false]);
-    }
-    expect(topics.find((t) => t.id === "look-before-you-lock")!.facts!.join(" ")).toMatch(/20 degrees Fahrenheit/);
-  });
-
-  it("each topic has one of the five formats and fits the topic box", () => {
-    for (const t of topics) {
-      expect(REEL_FORMATS).toContain(t.format);
-      expect([t.id, t.topic.length <= 120]).toEqual([t.id, true]);
-    }
   });
 });
 
@@ -140,14 +99,13 @@ describe("name-nest: brand", () => {
 
 describe("name-nest: settings seed", () => {
   const seed = settingsSeed(NN);
-  it("handle, tags, closing cards, voice, fonts and the card layout", () => {
+  it("handle, tags, closing cards, fonts and the card layout", () => {
     expect(seed).toMatchObject({ handle: "@namenest", hashtags_always: "#namenest", card_layout: "name-nest", title_font: "dmserif", meaning_font: "nunito", mark_font: "nunito" });
     const ids = catalog.fonts.map((f) => f.id);
     for (const f of [seed.title_font, seed.meaning_font, seed.mark_font]) expect(ids).toContain(f);
     expect(validateTagList(seed.hashtag_pool, "pool", 3, 30)).toBeNull();
     expect(seed.hashtag_pool.split(" ")).toHaveLength(12);
     expect(validateTagList(seed.hashtags_always, "always", 1, 2)).toBeNull();
-    expect(NN.voices.house.map((v) => v.id)).toContain(seed.reel_voice_id);
   });
 
   it("eight valid closing-card messages, none of them bait", () => {
@@ -166,34 +124,17 @@ describe("NICHE=name-nest: the engine reads the Name Nest pack", () => {
     vi.resetModules();
   });
 
-  it("captions, scripts, ideas, card prompts and the browser brand", async () => {
+  it("captions, card prompts and the browser brand", async () => {
     process.env.NICHE = "name-nest";
     vi.resetModules();
     const { CAPTION_SYSTEM } = await import("@/lib/ai/caption");
-    const { REEL_SCRIPT_SYSTEM, reelScriptPrompt } = await import("@/lib/ai/reel-script");
-    const { IDEAS_SYSTEM } = await import("@/lib/ai/reel-ideas");
-    const { REEL_TOPICS } = await import("@/lib/reels/topics");
     const { LOOKS } = await import("@/lib/planner/prompt");
     const { brand } = await import("@/packs/shared");
     const { HASHTAGS_ALWAYS_DEFAULT } = await import("@/lib/captions/hashtags");
     expect(CAPTION_SYSTEM).toContain("@namenest");
-    expect(REEL_SCRIPT_SYSTEM).toContain("United States");
-    expect(IDEAS_SYSTEM).toContain("American");
-    expect(REEL_TOPICS.find((t) => t.id === "halloween-candy")).toBeTruthy();
     expect(LOOKS).toEqual(NN.cards.looks);
     expect(brand().name).toBe("Name Nest");
     expect(HASHTAGS_ALWAYS_DEFAULT).toBe("#namenest");
-    const red = reelScriptPrompt({ topic: "first day of daycare", maxScenes: 12, alreadyMade: [], format: "scene_lesson", theme: { id: "redthread", faces: true } });
-    expect(red.system + red.prompt).toContain("travels for work or is deployed");
-    expect(red.system + red.prompt).not.toMatch(/abroad/i);
-  });
-
-  it("the default page still says a parent working abroad (Unique Names unchanged)", async () => {
-    delete process.env.NICHE;
-    vi.resetModules();
-    const { reelScriptPrompt } = await import("@/lib/ai/reel-script");
-    const red = reelScriptPrompt({ topic: "first day of daycare", maxScenes: 12, alreadyMade: [], format: "scene_lesson", theme: { id: "redthread", faces: true } });
-    expect(red.prompt).toContain("stretched = distance (a parent working abroad, leaving for work, the first day apart)");
   });
 });
 

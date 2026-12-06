@@ -1,10 +1,16 @@
 # Autopilot (2.9.0): claim_next_job says when a run is active; a pinger knocks on the website's tick route every 30 s
-# from its own thread. No network: the post function and the clock are fakes.
+# from its own thread. 2.11.0: every runner claims through claim_next_job, so the flag always reaches the pinger.
+# No network: the post function and the clock are fakes.
+import shutil
+import tempfile
 import unittest
+from unittest import mock
 
 import autopilot
 import jobs
-from test_one_claim import Base
+import pages
+from test_jobs import FakeRenderer
+from test_one_claim import Base, OneClaimSupa
 
 
 class Clock:
@@ -73,8 +79,41 @@ class RunnerFlagTest(Base):
         self.assertFalse(self.run_.tick())   # null answer
         self.assertEqual(self.notes, [True, False])
 
+    def test_the_flag_reaches_the_pinger_from_a_cards_only_runner(self):
+        # 2.11.0: before, a runner that made cards only never used claim_next_job (only one that also made videos did),
+        # so the pinger never heard of a run and Autopilot stood still
+        self.supa.claims += [{"kind": "none", "autopilot": True}, {"kind": "none", "autopilot": True}, None]
+        for _ in range(3):
+            self.assertFalse(self.run_.tick())
+        self.assertEqual(self.notes, [True, True, False])
+        self.assertEqual(self.supa.rpcs, ["claim_next_job"] * 3)
+
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.10.0")
+        self.assertEqual(jobs.VERSION, "2.11.0")
+
+
+class BuiltRunnerTest(unittest.TestCase):
+    """The runner main.py builds (pages.build_runner) hears of an Autopilot run and arms its pinger."""
+
+    def setUp(self):
+        self.here = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.here, True)
+        p = mock.patch("jobs.time.sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_built_runner_claims_through_claim_next_job_and_arms_the_pinger(self):
+        base = {"SUPABASE_URL": "https://un.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "k",
+                "AUTOPILOT_URL": "https://site.example", "AUTOPILOT_SECRET": "s" * 40}
+        (page,), _ = pages.discover_pages(self.here, dict(base))
+        r = pages.build_runner(page, dict(base), lambda m: None)
+        self.assertIsInstance(r.autopilot, autopilot.AutopilotPinger)
+        r.supa, r.renderer = OneClaimSupa(), FakeRenderer()     # no network, no ComfyUI
+        r.supa.claims.append({"kind": "none", "autopilot": True})
+        self.assertFalse(r.autopilot.active())
+        self.assertFalse(r.tick())
+        self.assertEqual(r.supa.rpcs, ["claim_next_job"])
+        self.assertTrue(r.autopilot.active())                 # its thread now knocks every 30 s
 
 
 if __name__ == "__main__":

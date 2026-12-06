@@ -15,7 +15,7 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    **Run**. It must say "Success. No rows returned".
 3. **SQL Editor** > **New query** again. Open `supabase/seed/name-nest.sql`, copy everything, paste, click **Run**
    ("Success"). It sets the Name Nest settings (handle @namenest, caption template, #namenest + 12 pool tags, the 8
-   closing-card lines, narrator Sulafat, fonts DM Serif Display + Nunito, the Name Nest card layout), adds 40 US
+   closing-card lines, fonts DM Serif Display + Nunito, the Name Nest card layout), adds 40 US
    photoshoot themes and 945 US names (SSA 2025 top 500 girls + top 500 boys, with meaning, origin, US rank and
    year). Both files are safe to run again.
 4. **Authentication > Sign In / Providers > Email**: keep Email on, turn **off** "Allow new users to sign up", **Save**.
@@ -33,7 +33,7 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the new project's anon / publishable key
    - `ADMIN_EMAIL` = the login email from step 1.5
    - `GEMINI_API_KEY` (Sensitive; Production + Preview) — the same key as Unique Names is fine
-   - optional, as on Unique Names: `ANTHROPIC_API_KEY` (Sensitive), `AI_PROVIDER=claude`, `AI_SCRIPT_MODEL`
+   - optional, as on Unique Names: `ANTHROPIC_API_KEY` (Sensitive), `AI_PROVIDER=claude`
 3. **Deploy**. Open the site: the login shows the Name Nest logo on a strawberry gingham backdrop. Sign in.
 4. On your phone: open the site > Share > **Add to Home Screen** (the icon is the nest with a strawberry).
 5. Changing `NICHE` later needs a **Redeploy**. Never set `NICHE` on the Unique Names project.
@@ -43,7 +43,6 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    - `PAGE_ID=name-nest`, `PAGE_LABEL=Name Nest`
    - `SUPABASE_URL=` the new project's URL, `SUPABASE_SERVICE_ROLE_KEY=` its secret key
    - `OUTPUT_ROOT=` empty (cards go to `OneDrive\Pictures\Name Nest`)
-   - the US theme-preview family (uncomment the three `PREVIEW_*` lines of the example's Name Nest block).
 2. Restart the worker: Task Scheduler > **Unique Names card worker** > **End**, then **Run** (or reboot). The worker must
    be 2.7.1 or newer: the top of `worker/worker.log` lists both pages (`[name-nest] Name Nest -> https://…`).
 3. The Name Nest site's PC dot turns green within 15 s. While the PC is making a Unique Names job, the Name Nest site
@@ -54,12 +53,9 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    meaning and "#38 in the US (2025) · Greek". Check them (the meanings and origins were written by AI and checked
    for form, not for truth), fix any with the pencil, then **Approve all**. 55 newer names (Paisley, Wrenley, Kayden…)
    had no clear accepted meaning and were left out; add them yourself if you want them.
-2. **Settings > Narrator & music > Set up voices** (Gemini records the reference clips once, ~$0.30), then **Make
-   samples**. Pick Sulafat or another warm voice.
-3. **Settings > Theme > Make all previews** (Crayon and Red Thread).
-4. **Today**: Boy or Girl, **Single** names, a child age, a theme > **Generate post**. The cards show the name in DM
+2. **Today**: Boy or Girl, **Single** names, a child age, a theme > **Generate post**. The cards show the name in DM
    Serif Display, the meaning in Nunito, a red "#38 in the US · Greek" chip and a red @namenest pill.
-5. Today shows the posting times: **9–10 pm, 12–2 am and 7–9 am PH time** (US daylight time); from **Nov 1, 2026**
+3. Today shows the posting times: **9–10 pm, 12–2 am and 7–9 am PH time** (US daylight time); from **Nov 1, 2026**
    post **one hour later** (10–11 pm, 1–3 am, 8–10 am).
 
 ## 5. Facebook page rules (from the US page launch plan)
@@ -69,10 +65,10 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
 - **Never** invite Filipino friends, share the page from a PH account, or cross-promote with Unique Names (both ways).
   The first viewers decide who Facebook shows the page to next.
 - Seed with **US-only ads**: a Page-likes campaign at **≥ $10/day**, United States only, Audience Network off, left
-  alone for 7 days; plus US boosts on the best Reels. Expect $0.50–2 per follower, ~$150–300 in month 1.
+  alone for 7 days; plus US boosts on the best posts. Expect $0.50–2 per follower, ~$150–300 in month 1.
 - Leave **"Show only in: United States"** OFF at launch (it permanently drops non-US followers; untested for a PH admin).
-- Never post the same card, album, caption or reel on both pages. Label realistic AI voice / video with **AI info**.
-- Cadence: a few Reels a week at first, building to 2–3 posts a day. Reels stay 60–90 s.
+- Never post the same card, album or caption on both pages. Label realistic AI images with **AI info**.
+- Cadence: a few posts a week at first, building to 2–3 posts a day.
 - Goal by day 60: ≥ 85 % US and < 5 % PH followers. Check Business Suite > Audience (location) weekly; if the PH share
   climbs, stop PH-reaching promotion first, then restrict single posts to the US.
 - Monetization is invite-only in 2026; plan for 3–6 months with no Meta payout. File a W-8BEN when invited.

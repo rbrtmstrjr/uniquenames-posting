@@ -8,7 +8,6 @@ export interface CaptionHistory { ids: (string | null)[]; texts: string[]; style
 export const EMPTY_HISTORY: CaptionHistory = { ids: [], texts: [], styles: [], sets: [] };
 
 type PostCaptionRow = { id?: string | null; caption?: string | null; caption_style?: string | null; hashtag_set?: string | null };
-type ReelCaptionRow = { id?: string | null; caption?: string | null; hashtags?: string | null };
 
 /** Posts newest first; a post from before 009 has its hashtags read from the end of its caption. */
 export function postHistory(rows: PostCaptionRow[]): CaptionHistory {
@@ -23,20 +22,7 @@ export function postHistory(rows: PostCaptionRow[]): CaptionHistory {
   return h;
 }
 
-/** Reels newest first (only the ones with a caption). */
-export function reelHistory(rows: ReelCaptionRow[]): CaptionHistory {
-  const h: CaptionHistory = { ids: [], texts: [], styles: [], sets: [] };
-  for (const r of rows) {
-    if (!r.caption?.trim()) continue;
-    h.ids.push(r.id ?? null);
-    h.texts.push(r.caption.trim());
-    h.styles.push(null);
-    h.sets.push(tagsInText(r.hashtags ?? ""));
-  }
-  return h;
-}
-
-/** The history without one row (the post / reel being rewritten). */
+/** The history without one row (the post being rewritten). */
 export function withoutId(h: CaptionHistory, id: string): CaptionHistory {
   const keep = h.ids.map((x) => x !== id);
   const f = <T>(xs: T[]) => xs.filter((_, i) => keep[i]);

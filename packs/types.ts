@@ -1,8 +1,6 @@
 import type { CardLayout, Gender, TitlePlace } from "@/lib/db/types";
 import type { Session, ShotSpec } from "@/lib/planner/shots";
 import type { CaptionStyle } from "@/lib/captions/styles";
-import type { ReelFormat } from "@/lib/reels/formats";
-import type { ReelTopic } from "@/lib/reels/topics";
 import type { MeaningCategory } from "@/lib/names/categories";
 
 // A niche pack = everything one Facebook page's app does differently (docs/PACKS.md). The engine (lib/*, app/*,
@@ -46,8 +44,6 @@ export interface PackBrand {
   colors: { light: ColorTokens; dark: ColorTokens; themeColor: { light: string; dark: string } };
 }
 
-export interface HouseVoice { id: string; label: string; tone: string }
-
 /** The client-safe part of a pack: what Settings, the shell and the login page need in the browser. */
 export interface PackShared {
   id: string;
@@ -58,8 +54,6 @@ export interface PackShared {
   hashtags: { always: string; pool: string };
   /** One closing-card message per line ("/" = a line break, {gender} = boy / girl). */
   ctaMessages: string;
-  /** The narrators offered (house voices, in order) and the default one. */
-  voices: { house: readonly HouseVoice[]; default: string };
   /** The card fonts (catalog ids) and the card layout a new project starts with (settings, migration 015). */
   cardText: { titleFont: string; meaningFont: string; markFont: string; layout: CardLayout };
   /** The card dialog's "My names" tab: 'us-rank' = the best US rank first (migration 015), then oldest; 'oldest' = oldest first. */
@@ -103,8 +97,6 @@ export interface PackCaptions {
   postSystem: (maxChars: number) => string;
   /** How each caption style is written. */
   styleGuide: Readonly<Record<CaptionStyle, (g: Gender) => string>>;
-  /** The reel caption system prompt. */
-  reelSystem: (maxChars: number) => string;
   /** An extra check on a post caption line (null = fine); a problem makes the AI try again. None = no extra check. */
   postProblem?: (line: string) => string | null;
   /** Send only the photoshoot's title (for its hashtags), never the set details, and tell the AI not to describe the photos. */
@@ -131,32 +123,6 @@ export interface PackSuggest {
   usNames?: boolean;
   /** Style examples for initials names when the page has no two-word names of that gender yet. */
   initialsExamples: Readonly<Record<Gender, readonly string[]>>;
-}
-
-export interface PackReels {
-  /** The script writer's system prompt: audience, tone, language and age focus. */
-  scriptSystem: string;
-  /** The topic line when the owner leaves the topic blank. */
-  autoTopic: string;
-  /** Claims a script may state as fact. */
-  vettedClaims: readonly string[];
-  /** The cast rule for people styles and for the Knitted Doll style (with their example descriptions). */
-  castPeople: string;
-  castDolls: string;
-  /** What each guide style wants from the story. */
-  crayonStory: string;
-  redThreadStory: string;
-  /** The page's name as a greeting-regex alternative (line 1 never opens with it), e.g. "unique names". */
-  greetingName: string;
-  /** "Suggest topics": system prompt and one line per format telling the AI what a fresh idea looks like. */
-  ideasSystem: string;
-  formatHints: Readonly<Record<ReelFormat, string>>;
-  /** The vetted topic bank (picked when the topic is blank, and the source of bank ideas). */
-  topics: ReelTopic[];
-  /** What a new narrator voice says in its reference clip (Set up voices). */
-  voiceRefText: string;
-  /** Red Thread's "stretched" thread: the distance stories it stands for (none = the engine's wording). */
-  threadDistance?: string;
 }
 
 /** What the names PDF wants to know: the girl / boy pick of a download. */
@@ -275,7 +241,6 @@ export interface NichePack extends PackShared {
   cards: PackCards;
   captions: PackCaptions;
   suggest: PackSuggest;
-  reels: PackReels;
   pdf: PackPdf;
   shop: PackShop;
 }

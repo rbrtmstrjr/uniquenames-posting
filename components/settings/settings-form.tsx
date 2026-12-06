@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Bell, LogOut } from "lucide-react";
-import { TEXT_SETTINGS_DEFAULTS, type ReelThemeId, type ReelThemeRow, type ReelVoiceRow, type SettingsRow } from "@/lib/db/types";
+import { TEXT_SETTINGS_DEFAULTS, type SettingsRow } from "@/lib/db/types";
 import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/shadcn/input";
@@ -16,12 +16,8 @@ import { callAction } from "@/lib/actions/call";
 import { validateSettings } from "@/lib/actions/validate";
 import { ALWAYS_MAX, HASHTAGS_ALWAYS_DEFAULT, legacyPool, MAX_TAGS, parseTags, pickPostTags } from "@/lib/captions/hashtags";
 import { createClient } from "@/lib/supabase/client";
-import { REEL_IMAGES_DEFAULT, REEL_IMAGES_MAX, REEL_IMAGES_MIN, TEXT_SETTING_KEYS, type TextSettings } from "@/lib/actions/validate";
+import { TEXT_SETTING_KEYS, type TextSettings } from "@/lib/actions/validate";
 import { CardTextSettings, type PreviewSample } from "./card-text";
-import { NarratorMusic, type NarratorValue } from "./narrator-music";
-import { ThemeGrid } from "./theme-grid";
-import { DEFAULT_THEME_ID, isThemeId } from "@/lib/reels/themes";
-import { houseDefault, MUSIC_DEFAULT, speedOf, VOLUME_DEFAULT } from "@/lib/reels/voices";
 import { CTA_MAX_LINES, CTA_MESSAGES_DEFAULT } from "@/lib/cta/messages";
 import { brand } from "@/packs/shared";
 
@@ -35,12 +31,6 @@ const DEFAULT_SAMPLE: PreviewSample = { photoUrl: null, name: "Arlo Zenith", mea
 /** The text settings of a row; every field is undefined until migration 002 runs, so the column defaults apply. */
 const textOf = (row: Partial<SettingsRow>): TextSettings =>
   Object.fromEntries(TEXT_SETTING_KEYS.map((k) => [k, row[k] ?? TEXT_SETTINGS_DEFAULTS[k]])) as unknown as TextSettings;
-
-/** The narrator + music settings; null until migration 006 runs (the form then never sends them). */
-const narratorOf = (row: Partial<SettingsRow>): NarratorValue | null => row.reel_voice_id === undefined ? null : {
-  reel_voice_id: houseDefault(row.reel_voice_id), reel_speed: speedOf(row.reel_speed),
-  reel_music: row.reel_music ?? MUSIC_DEFAULT, reel_music_volume: row.reel_music_volume ?? VOLUME_DEFAULT,
-};
 
 /** The hashtag fields; absent until migration 009 runs (the form then shows what posts use and never sends them). */
 const hashtagsOf = (row: Partial<SettingsRow>): { hashtags_always?: string; hashtag_pool?: string } =>
@@ -59,20 +49,12 @@ ${tags.join(" ")}` : line;
 const ctaOf = (row: Partial<SettingsRow>): { cta_enabled?: boolean; cta_messages?: string } =>
   row.cta_enabled === undefined ? {} : { cta_enabled: row.cta_enabled, cta_messages: row.cta_messages ?? CTA_MESSAGES_DEFAULT };
 
-/** The on-screen step labels switch; absent until migration 014 runs (the form then hides it and never sends it). */
-const labelsOf = (row: Partial<SettingsRow>): { reel_labels?: boolean } =>
-  row.reel_labels === undefined ? {} : { reel_labels: row.reel_labels !== false };
-
 /** The front card switch; absent until migration 023 runs (the form then shows it on, disabled, and never sends it). */
 const coverOf = (row: Partial<SettingsRow>): { cover_enabled?: boolean } =>
   row.cover_enabled === undefined ? {} : { cover_enabled: row.cover_enabled };
 
-/** The default visual theme; absent until migration 007 runs (the form then never sends it). */
-const themeIdOf = (row: Partial<SettingsRow>): { reel_theme_id?: ReelThemeId } =>
-  row.reel_theme_id === undefined ? {} : { reel_theme_id: isThemeId(row.reel_theme_id) ? row.reel_theme_id : DEFAULT_THEME_ID };
-
-export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, themes = null, frontCard = false }: {
-  initial: SettingsRow; sample?: PreviewSample; voices?: ReelVoiceRow[] | null; themes?: ReelThemeRow[] | null;
+export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, frontCard = false }: {
+  initial: SettingsRow; sample?: PreviewSample;
   /** The page's pack makes front cards (Unique Names; Name Nest does not). */
   frontCard?: boolean;
 }) {
@@ -80,18 +62,10 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
   const [s, setS] = useState({ caption_template: initial.caption_template, handle: initial.handle, min_images: initial.min_images, max_images: initial.max_images, sound_on: initial.sound_on,
     // undefined until migration 002 runs: the column default (on) is what the app uses then.
     caption_ai: initial.caption_ai ?? TEXT_SETTINGS_DEFAULTS.caption_ai, ...textOf(initial),
-    // undefined until migration 005 runs: the column default (40) is what the app uses then.
-    reel_max_images: initial.reel_max_images ?? REEL_IMAGES_DEFAULT,
-    // undefined until migration 006 runs: not sent then.
-    ...narratorOf(initial),
-    // undefined until migration 007 runs: not sent then.
-    ...themeIdOf(initial),
     // undefined until migration 009 runs: not sent then.
     ...hashtagsOf(initial),
     // undefined until migration 010 runs: not sent then.
     ...ctaOf(initial),
-    // undefined until migration 014 runs: hidden and not sent then.
-    ...labelsOf(initial),
     // undefined until migration 023 runs: not sent then.
     ...coverOf(initial) });
   const has010 = s.cta_enabled !== undefined;
@@ -100,8 +74,6 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
   // Before 009 posts use the default always-tag + the pool made from the old hashtags field.
   const always = s.hashtags_always ?? HASHTAGS_ALWAYS_DEFAULT;
   const pool = s.hashtag_pool ?? legacyPool(initial.hashtags);
-  // The speed the saved samples are compared with (Make samples uses the saved one).
-  const [savedSpeed, setSavedSpeed] = useState(speedOf(initial.reel_speed));
   const [busy, setBusy] = useState(false);
   const problem = validateSettings(s);
 
@@ -112,7 +84,7 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
     // layout (chime setting) in the same response, so no extra router.refresh() round trip.
     const r = await callAction(() => saveSettingsAction(s));
     setBusy(false);
-    if (r.ok) { toast.success("Settings saved"); if (s.reel_speed !== undefined) setSavedSpeed(s.reel_speed); } else toast.error(r.error);
+    if (r.ok) toast.success("Settings saved"); else toast.error(r.error);
   };
   const enableNotifications = async () => {
     // Undefined on iOS Safari outside a home-screen app.
@@ -140,14 +112,14 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
             <Textarea value={s.caption_template} onChange={(e) => setS({ ...s, caption_template: e.target.value })} rows={2} className="mt-1" /></label>
           <fieldset className="space-y-3">
             <legend className="text-sm font-semibold text-ink">Hashtags</legend>
-            <label className="block"><span className="text-xs font-semibold text-muted">Always (on every post and reel, up to {ALWAYS_MAX})</span>
+            <label className="block"><span className="text-xs font-semibold text-muted">Always (on every post, up to {ALWAYS_MAX})</span>
               <Input value={always} disabled={!has009} onChange={(e) => setS({ ...s, hashtags_always: e.target.value })} className="mt-1"
                 autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
             <label className="block"><span className="text-xs font-semibold text-muted">Pool (1 rotated into each post)</span>
               <Textarea value={pool} disabled={!has009} onChange={(e) => setS({ ...s, hashtag_pool: e.target.value })} rows={3} className="mt-1"
                 autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
             <p className="text-xs text-muted">{has009
-              ? `At most ${MAX_TAGS} hashtags per post: your Always tags, 1–2 picked for the post's theme and 1 from the pool (the one used longest ago, never a boy tag on a girl post), and never the same set as the last 10 posts. Reels get topic tags instead of the pool.`
+              ? `At most ${MAX_TAGS} hashtags per post: your Always tags, 1–2 picked for the post's theme and 1 from the pool (the one used longest ago, never a boy tag on a girl post), and never the same set as the last 10 posts.`
               : "Rotating hashtags need the database update first (run supabase/migrations/009_captions.sql). Until then posts use the tags shown here."}</p>
           </fieldset>
           <div className="rounded-xl bg-surface-2 p-3 text-sm whitespace-pre-wrap text-ink"><span className="mb-1 block text-xs font-semibold text-muted">Fallback preview</span>{fallbackPreview(s.caption_template, always, pool)}</div>
@@ -189,28 +161,6 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
             : "The closing card needs the database update first (run supabase/migrations/010_cta_card.sql)."}</p>
         </div>
       </Panel>
-      <Panel title="Reels">
-        <div className="max-w-sm">
-          <CountSlider label="Images per reel" min={REEL_IMAGES_MIN} max={REEL_IMAGES_MAX} value={s.reel_max_images} onChange={(v) => setS({ ...s, reel_max_images: v })} />
-        </div>
-        <p className="mt-2 text-xs text-muted">{initial.reel_max_images === undefined
-          ? "Reels need the database update first (run supabase/migrations/005_reels.sql); until then 40 is used."
-          : "The most pictures a new script can have. Fewer images make a reel faster on your PC."}</p>
-        {s.reel_labels !== undefined && (
-          <div className="mt-3 border-t border-line pt-3">
-            <label htmlFor="reel-labels" className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-ink">
-              <Switch id="reel-labels" checked={s.reel_labels} onCheckedChange={(v) => setS({ ...s, reel_labels: v })} /> On-screen step labels
-            </label>
-            <p className="text-xs text-muted">Short labels at the top of the picture while a step, swap or verdict is spoken (e.g. 1/3 · Get low). You can edit or clear them on each script.</p>
-          </div>
-        )}
-      </Panel>
-      <Panel title="Theme">
-        <ThemeGrid themes={themes} value={s.reel_theme_id ?? null} onChange={(id) => setS({ ...s, reel_theme_id: id })} />
-      </Panel>
-      <Panel title="Narrator & music">
-        <NarratorMusic voices={voices} value={narratorOf(s)} savedSpeed={savedSpeed} onChange={(p) => setS({ ...s, ...p })} />
-      </Panel>
       <Panel title="Card text">
         <CardTextSettings value={textOf(s)} onChange={(t) => setS({ ...s, ...t })} sample={sample}
           aspect={initial.height / initial.width || 1} handle={s.handle.trim() || brand().handle} />
@@ -233,14 +183,14 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, voices = null, 
   );
 }
 
-function CountSlider({ label, value, onChange, min = COUNT_MIN, max = COUNT_MAX }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number }) {
+function CountSlider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-semibold text-muted">{label}</span>
         <span className="text-sm font-bold tabular-nums text-ink" aria-hidden>{value}</span>
       </div>
-      <Slider aria-label={label} min={min} max={max} step={1} value={[value]} onValueChange={([v]) => onChange(v)} className="mt-1" />
+      <Slider aria-label={label} min={COUNT_MIN} max={COUNT_MAX} step={1} value={[value]} onValueChange={([v]) => onChange(v)} className="mt-1" />
     </div>
   );
 }

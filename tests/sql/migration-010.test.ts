@@ -121,8 +121,8 @@ describe("010_cta_card.sql on the live schema (v1 + 002..009)", () => {
   });
 });
 
-describe("fresh schema.sql matches v1 + 002..010 (+ 011..018)", () => {
-  const TABLES = "('settings','cards','posts','reels','reel_scenes','themes','names')";
+describe("fresh schema.sql matches v1 + 002..010 (+ 011..025)", () => {
+  const TABLES = "('settings','cards','posts','themes','names')";
   const shape = async (db: PGlite) => ({
     columns: (await db.query(`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
       where table_schema='public' and table_name in ${TABLES} order by table_name, column_name`)).rows,
@@ -145,6 +145,7 @@ describe("fresh schema.sql matches v1 + 002..010 (+ 011..018)", () => {
     await migrated.exec(stripSupabase(read("supabase", "migrations", "022_autopilot.sql"))); // 022: Autopilot (settings, posts, names, cards)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "023_front_card.sql"))); // 023: the front card (settings, cards)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "024_us_names_shop.sql"))); // 024: the shop counts and sells "Not a US name" skips (functions)
+    await migrated.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel tables and settings columns)
     const want = await shape(migrated);
     const cols = (want.columns as { table_name: string; column_name: string }[]).map((c) => `${c.table_name}.${c.column_name}`);
     expect(cols).toEqual(expect.arrayContaining(["settings.cta_enabled", "settings.cta_messages"]));

@@ -3,13 +3,13 @@ import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, API
 import type { GeminiSchema, GenerateJsonResult } from "./gemini";
 import { toClaudeSchema } from "./json-schema";
 
-/** Fast, cheap ($0.10 / $0.50 per MTok): captions, suggestions and (by default) reel scripts. */
+/** Fast, cheap ($0.10 / $0.50 per MTok): captions and suggestions. */
 export const CLAUDE_HAIKU = "claude-haiku-5-5";
-/** Stronger writer ($2 / $10 per MTok): reel scripts when AI_SCRIPT_MODEL=sonnet. */
+/** Stronger writer ($2 / $10 per MTok): the names of a post by initials. */
 export const CLAUDE_SONNET = "claude-sonnet-5-5";
-/** Most capable ($4 / $20 per MTok; thinking always on): reel scripts when AI_SCRIPT_MODEL=opus. */
+/** Most capable ($4 / $20 per MTok; thinking always on): the Autopilot judge. */
 export const CLAUDE_OPUS = "claude-opus-5-5";
-/** Room for adaptive thinking plus the JSON (a reel script is ~3-5K tokens); safe without streaming. */
+/** Room for adaptive thinking plus the JSON; safe without streaming. */
 export const CLAUDE_MAX_TOKENS = 16000;
 
 export type ClaudeEffort = "low" | "medium" | "high";

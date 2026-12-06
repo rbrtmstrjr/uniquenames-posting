@@ -81,8 +81,8 @@ def default_output_root(folder="Unique Names"):
     return os.path.join(os.path.expanduser("~"), folder)
 
 
-# ComfyUI names per page (2.7.0): output files under <namespace>/..., voice clips in the input folder's <namespace>/
-# subfolder, client id <namespace>-worker. The Unique Names page keeps today's names.
+# ComfyUI names per page (2.7.0): output files under <namespace>/..., client id <namespace>-worker. The Unique Names
+# page keeps today's names.
 DEFAULT_NAMESPACE = "unique-names"
 
 

@@ -28,7 +28,7 @@ export function seedSql(o: { pack: string; settings: Record<string, string>; the
           "",
         ]
       : []),
-    "-- settings: the page's handle, caption template, hashtags, closing-card messages, narrator, card fonts and layout",
+    "-- settings: the page's handle, caption template, hashtags, closing-card messages, card fonts and layout",
     `update public.settings set ${Object.entries(o.settings).map(([k, v]) => `${k} = ${lit(v)}`).join(", ")}, updated_at = now() where id = 1;`,
     "",
     `-- ${o.themes.length} starter photoshoot themes, in use order (available)`,

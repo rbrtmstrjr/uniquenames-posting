@@ -55,40 +55,10 @@ Do these in order:
 5. Fonts per post: in the SQL Editor run `supabase/migrations/003_post_fonts.sql` (safe to run again), then restart the worker once more. Until then posts use the last-used fonts from settings, and changing a post's fonts in Re-stamp asks you to run it.
 6. Child age per post: in the SQL Editor run `supabase/migrations/004_subject_age.sql` (safe to run again; no worker restart needed). Until then Today's age choice still shapes the photos (it is baked into each card's prompt), but it is not saved on the post, so **Add a card** on such a post shows the original one-baby look instead of following the post's age.
 
-## Adding Reels (existing install)
-Do these in order (this order never leaves a reel failed):
-1. Supabase **SQL Editor**: paste and run `supabase/migrations/005_reels.sql` (safe to run again).
-2. In the worker's Python: `python -m pip install faster-whisper imageio-ffmpeg` (already done on this PC). The Whisper model (~460 MB) downloads on the first reel.
-3. Install the Chatterbox voice node in ComfyUI Desktop as in `docs/reference/reel-pc-spike.md` (section 2: clone `ComfyUI_Fill-ChatterBox` into `custom_nodes`, pip-install its requirements with ComfyUI's own Python), then **restart ComfyUI Desktop** so it loads the node.
-4. Restart the worker: Task Scheduler, **End** then **Run** "Unique Names card worker". `worker/worker.log` must not say "reels are off".
-5. Push to GitHub so Vercel redeploys the website with the Reels page.
-
-Optional: **Settings > Reels > Images per reel** (10–40, default 40); fewer images make a reel faster.
-Full videos land in `OneDrive\Pictures\Unique Names\Reels\`.
-
-## Adding narrator voices and music (existing install)
-Any order is safe; this one is the smoothest:
-1. Restart the worker (Task Scheduler: **End** then **Run** "Unique Names card worker"). The new worker runs fine before step 2.
-2. Supabase **SQL Editor**: paste and run `supabase/migrations/006_reel_voices.sql` (safe to run again).
-3. Push to GitHub so Vercel redeploys the website.
-4. **Settings > Narrator & music > Set up voices**: Gemini records a ~10 s clip of each of the 30 voices once (about $0.30 in total; voices already set up are skipped). Your PC then records a sample of each voice with Chatterbox; they appear one by one with a ▶ button.
-5. Pick the default narrator, speed (default 1.12×) and music volume (default 18 %). Each reel can use a different voice on its review page.
-
-Music: ACE-Step 1.5 in ComfyUI makes a new instrumental bed for every reel. Its model files (~10 GB, in ComfyUI's models folders: `diffusion_models/acestep_v1.5_turbo`, `text_encoders/qwen_0.6b_ace15` + `qwen_1.7b_ace15`, `vae/ace_1.5_vae`) are already installed on this PC; see `docs/reference/reel-voices-music-spike.md` to set up another PC. If music fails, the reel is still made with the voice only.
-
-## Adding themes, feelings and camera moves (existing install)
-Any order is safe; this one is the smoothest:
-1. Restart the worker (Task Scheduler: **End** then **Run**). It runs fine before step 2.
-2. Supabase **SQL Editor**: paste and run `supabase/migrations/007_reel_themes.sql` (safe to run again; it also sets older reels to Knitted Doll).
-3. Push to GitHub so Vercel redeploys the website.
-4. **Settings > Theme > Make all previews**: your PC makes one preview picture per theme (~1 min each).
-5. **Settings > Narrator & music > Make samples**: re-records the voice samples with the tighter delivery (the old ones show as out of date).
-6. Pick a default theme. Each reel can use another theme on its review page (before you approve it).
-
 ## Unique captions and rotating hashtags (existing install)
 1. Supabase **SQL Editor**: paste and run `supabase/migrations/009_captions.sql` (safe to run again; no worker restart needed). It moves your old Hashtags field into the new pool, minus #fyp / #follower / #highlights.
-2. Push to GitHub so Vercel redeploys the website. Until step 1 runs, posts still get varied captions and rotating tags (from your old field), but nothing is remembered on the post, and reels get no caption.
-3. **Settings > Caption**: check the **Always** tags (on every post and reel, up to 2) and the **Pool** (one rotated into each post). Each post gets at most 4 hashtags and never the exact set of the last 10 posts; each reel gets a caption + topic tags on its page (Copy / Rewrite caption).
+2. Push to GitHub so Vercel redeploys the website. Until step 1 runs, posts still get varied captions and rotating tags (from your old field), but nothing is remembered on the post.
+3. **Settings > Caption**: check the **Always** tags (on every post, up to 2) and the **Pool** (one rotated into each post). Each post gets at most 4 hashtags and never the exact set of the last 10 posts.
 
 ## Closing card (existing install)
 Every new post ends with one extra picture from the same photoshoot that says "Follow for more / baby name ideas." (or another message from your list) instead of a name. It is not one of the 9–13 name cards and the caption never mentions it.
@@ -97,19 +67,6 @@ Every new post ends with one extra picture from the same photoshoot that says "F
 3. Push to GitHub so Vercel redeploys the website.
 4. **Settings > Closing card**: switch it on or off and edit the messages, one per line (`/` = a line break, up to 3 lines; `{gender}` becomes boy or girl). Each post gets the message used longest ago, never the same as the post before.
 5. On a post the closing card has a **Closing card** badge and is always saved last (you can still unselect it). Open it to change its message (Save text re-stamps the photo) or make a new picture. Posts without one show **Add closing card**.
-
-## Two reel styles: Crayon and Red Thread (existing install)
-Reels now come in exactly two styles, built word for word from your guides (`docs/reference/crayon-parenting-prompt.md`
-and `docs/reference/red-thread-parenting-prompt.md`): **Crayon** (the default) and **Red Thread** (black-and-white line
-art where a red thread on the wrist is the only colour). The 8 old themes stay in the database so old reels can still be
-made again, but they are no longer offered.
-1. Supabase **SQL Editor**: paste and run `supabase/migrations/012_two_styles.sql` (safe to run again). It adds the two
-   styles, hides the old ones and moves your default to Crayon if it was an old theme.
-2. Restart the worker (Task Scheduler: **End** then **Run** "Unique Names card worker"). The new worker (2.4.0) keeps
-   only the red thread in colour on Red Thread pictures and makes each style's preview from its guide's example scene.
-3. Push to GitHub so Vercel redeploys the website.
-4. **Settings > Theme > Make all previews**: your PC makes one preview per style (Crayon: "Mother and newborn", Red
-   Thread: "2. Newborn"). Pick the default; each reel can switch style on its review page before you approve it.
 
 ## Posts by letter (existing install)
 A normal post (same 9–13 cards, theme, child age, fonts, caption, closing card) where every name starts with one letter you pick, like 12 girl names starting with K. For two-word names the first name starts with the letter.
@@ -120,31 +77,11 @@ A normal post (same 9–13 cards, theme, child age, fonts, caption, closing card
 5. Press **Generate K post**. The names are picked the usual way among that letter's names. The caption says the names start with K and carries `#namesstartingwithk` among its tags; **Rewrite caption** keeps that. **Add card** on the post picks another K name (when none is left, add more with Suggest with AI). Posts and Today show **Letter K** on the post.
 6. The old **A–Z series** (two posts, one name per letter) is no longer made from Today. Series posts you already made keep their **A–Z Part 1 / Part 2** label; `011_az_series.sql` can stay in the database.
 
-## Reel story formats and step labels (existing install)
-Reels are now useful lessons of 60–90 s (since 2026-10-10; they were 30–45 s) instead of slow stories. The script re-hooks the viewer every 10–15 s and gets its extra length from more steps, swaps and "if it doesn't work" lines, never from filler. Each new reel uses one of 5 formats in turn: Named Method, Say This Not That, Grandma Said Science Says, Scene to Lesson, Problem to Fix. Leave the topic empty and the AI picks a fresh one from 57 proven topics. Since 2026-10-10 scripts and captions are written in simple English anyone understands (most viewers are in the Philippines, others in the US, Africa, Australia and beyond): no Tagalog / Filipino words, no expert jargon, plain everyday lessons. A script or caption that slips one in is rewritten automatically. Health topics only repeat checked facts and always end with a "call your doctor" line. Crayon and Red Thread pictures are unchanged.
-1. Supabase **SQL Editor**: paste and run `supabase/migrations/014_reel_formats.sql` (safe to run again). It stores each reel's format and each line's label, and moves the narrator speed from 1.12× to a calmer 1.05× (a speed you picked yourself is kept). Before it runs, scripts still use the new formats, just without saved labels.
-2. Restart the worker (Task Scheduler: **End** then **Run**) so it draws the labels (worker 2.5.0).
-3. Push to GitHub so Vercel redeploys the website.
-4. Review page: each reel shows its format; the key lines carry a short on-screen label (like `1/3 · "You're mad. Tower fell down."`) that you can edit or clear. **Settings > Reels > On-screen step labels** turns them off for every reel.
-5. Voice samples were recorded at the old speed, so **Settings > Narrator & music** may show them as out of date: press **Make samples** to record them again.
-
-## Suggest topics before the script (no setup)
-On **New reel**, tap **Suggest topics** to see 5 quick ideas in about 5–15 seconds, before waiting 1–3 minutes for a full script: about 3 from the proven topic bank (none used in your last 15 reels, formats spread out) and about 2 fresh AI ideas. Each card shows the topic, its format, the opening line (the hook) and what moms learn; health ideas carry a **Health** badge. Tap a card to fill the topic box (you can still edit it), then **Write script for this topic**: the script uses that card's format, the bank's checked facts for bank ideas, and opens with the hook or a stronger version of it. Typing in the box drops the card (the format rotates as before). **More ideas** brings 5 new ones, never repeating what you've seen. It is one small Claude Haiku call (about $0.001–0.002 a batch); if the AI fails you still get 5 bank ideas. Nothing to install: push to GitHub so Vercel redeploys.
-
-## House voices and the natural narration (existing install)
-Since worker 2.6.0 (2026-10-10, the voice listening test) the narration is made **line by line**, the way the "retuned Gacrux" test sounded: one Chatterbox call per script line with a livelier delivery (exaggeration 0.6, cfg 0.3, temperature 0.8), the silence at each line's start and end trimmed, a short natural pause between lines (0.4 s, 0.7 s after the hook line) filled with very quiet room tone instead of dead silence, and no pause squeezing. It speaks about 155–160 words a minute, so scripts are now **160–240 words** for 60–90 s (they aim for 175–210 words, about 65–80 s), with the same formats and 4 steps or swaps, said in tighter words. A full 194-word script took about 2 minutes to voice on this PC (the voice model stays loaded for the whole reel and is unloaded before the pictures start).
-Only 4 **house voices** are offered now: **Gacrux** (default), **Sulafat** (Warm), **Vindemiatrix** (Gentle) and **Achernar** (Soft). The other voices stay in the database but are hidden everywhere (Settings, the review page picker, Set up voices and Make samples). No database update is needed.
-1. Restart the worker (Task Scheduler: **End** then **Run**) so it voices line by line (worker 2.6.0). ComfyUI needs no restart.
-2. Push to GitHub so Vercel redeploys the website.
-3. **Settings > Narrator & music**: check that **Gacrux** is the default narrator and press **Save settings** (a default outside the 4 house voices already counts as Gacrux for new reels; saving makes it stick). Speed **1.00×** is the natural pace the owner picked.
-4. Press **Make samples**: the 4 samples were recorded in the old style and show as **Old sample** until they are re-made.
-5. Reels made before this keep working; voicing one again (a new voice or Retry) uses the new line-by-line style.
-
 ## Use Claude instead of Gemini (optional)
-Reel scripts, captions and the name/theme/letter suggestions can be written by Anthropic Claude instead of Gemini. Voices (TTS) and pictures stay as they are, so `GEMINI_API_KEY` is still needed for **Set up voices** and narration.
+Captions, the name/theme/letter suggestions and Autopilot can be written by Anthropic Claude instead of Gemini. With `AI_PROVIDER=claude` the app never calls Gemini. Keep `GEMINI_API_KEY` set only so you can switch back to Gemini.
 1. Create a key at https://platform.claude.com (Settings > API keys) and add prepaid credits (Billing).
-2. `.env.local` on your PC: add `ANTHROPIC_API_KEY=...` and `AI_PROVIDER=claude`. Recommended: `AI_SCRIPT_MODEL=sonnet` for reel scripts on Claude Sonnet 5.5 (in the 2026-10-10 test: 5 of 5 scripts passed first time, about 35 s and $0.06 each); without it scripts use Claude Haiku 5.5 (about $0.01 each, but slower with more rewrites and more fact slips). `AI_SCRIPT_EFFORT` (`low`, `medium` or `high`, default `medium`) sets how hard Claude thinks about scripts; `low` fails the script checks too often on Haiku. For the best writing use `AI_SCRIPT_MODEL=opus` (Claude Opus 5.5; in the same test 5 of 5 first time, about 75 s and $0.16 each, with the sharpest lines). Captions and suggestions always use Haiku.
-3. Vercel > Settings > Environment Variables: add `ANTHROPIC_API_KEY` (tick **Sensitive**, Production and Preview), `AI_PROVIDER` = `claude` and, if you want it, `AI_SCRIPT_MODEL` = `sonnet` or `opus`. Redeploy.
+2. `.env.local` on your PC: add `ANTHROPIC_API_KEY=...` and `AI_PROVIDER=claude`. Captions and suggestions use Claude Haiku, initials names use Claude Sonnet, and the Autopilot judge uses Claude Opus.
+3. Vercel > Settings > Environment Variables: add `ANTHROPIC_API_KEY` (tick **Sensitive**, Production and Preview), `AI_PROVIDER` = `claude`. Redeploy.
 
 `ANTHROPIC_API_KEY` is a server-only secret like the Gemini key: never name it `NEXT_PUBLIC_...`. To go back to Gemini, remove `AI_PROVIDER` (or set it to `gemini`) and redeploy. When the Claude balance is empty, the AI buttons say "Your Claude credits have run out".
 
@@ -182,11 +119,11 @@ Buyers can also pay by GCash / QR Ph on your own `/shop` page and download their
 ## Fewer log lines (existing install)
 The PC worker 2.8.0 sends far fewer requests to Supabase (the Free plan allows 1 GB of logs a month; the old worker used
 about 5 million requests a month just waiting). Any order is safe; this one is the smoothest:
-1. Supabase **SQL Editor**: paste and run `supabase/migrations/020_one_claim.sql` (safe to run again; it needs 007 first). Run it in every page's project (Unique Names and Name Nest).
+1. Supabase **SQL Editor**: paste and run `supabase/migrations/020_one_claim.sql` (safe to run again, but not after 025, see Reels removed; it needs 007 first). Run it in every page's project (Unique Names and Name Nest).
 2. Restart the worker: Task Scheduler, **End** then **Run** "Unique Names card worker". `worker/worker.log` says "jobs are claimed with one request per poll (020 found)" (without step 1 it says "one request per poll is off …" and keeps working the old way).
 3. Push to GitHub so Vercel redeploys the website (it now waits 3 minutes without a heartbeat before it says "PC offline", and checks the login without a request to Supabase Auth).
 
-What changes for you: when the PC has had nothing to do for a minute, a new card or reel step starts within about 15 s (it used to be 3 s); after that the PC is back to fast polling. Turning the PC off shows "PC offline" after about 3 minutes (it was 45 s). `HEARTBEAT_SECONDS` in `worker/worker.env` is not used any more (you can leave it or delete it).
+What changes for you: when the PC has had nothing to do for a minute, a new card starts within about 15 s (it used to be 3 s); after that the PC is back to fast polling. Turning the PC off shows "PC offline" after about 3 minutes (it was 45 s). `HEARTBEAT_SECONDS` in `worker/worker.env` is not used any more (you can leave it or delete it).
 
 ## Posting to Facebook (Post now / Schedule)
 The post page can send the selected cards straight to your Facebook Page as one post, now or at a time you pick. It only
@@ -232,7 +169,7 @@ tries single names for that post before holding it.
 Spec: `docs/superpowers/specs/2026-11-20-autopilot-design.md`.
 
 1. Facebook posting must already work (the section above).
-2. Supabase **SQL Editor**: run `supabase/migrations/022_autopilot.sql` (safe to run again).
+2. Supabase **SQL Editor**: run `supabase/migrations/022_autopilot.sql` (safe to run again, but not after 025, see Reels removed).
 3. Make a secret: in PowerShell,
    `$b = New-Object byte[] 36; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)`.
    Copy it.
@@ -291,6 +228,23 @@ names). AI suggestions and Autopilot use only those names. Two-word names: both 
 7. Bulk undo, if ever needed: in the Supabase SQL Editor run
    `update names set status = 'available' where status = 'skip' and autopilot_note = 'Not a US name';`
 8. Refresh the list once a year: run `npx tsx scripts/import-us-names.ts`, then commit `packs/unique-names/us-names.json`.
+
+## Reels removed (2026-12-06)
+Reels are gone from the website and the worker. The worker is now 2.11.0 and makes cards only.
+Migration `025_remove_reels.sql` deletes the reel tables, the 8 reel settings, the reel job functions and the reel access rules for good. It cannot be undone. `claim_next_job` now hands out cards (and the Autopilot flag) only.
+Do these in order:
+1. Push to GitHub so Vercel redeploys the website.
+2. Optional: if you want a copy of the reel tables, export them first. After step 4 they are gone.
+3. **Stop** the worker first: Task Scheduler, **End** "Unique Names card worker". This keeps the old worker's reel queries from clashing with 025.
+4. Supabase **SQL Editor**: paste and run `supabase/migrations/025_remove_reels.sql`. Run `022` first if you have not (it is needed before 025).
+5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.11.0.
+6. Supabase **Storage**: empty the `reels` bucket, then delete it. SQL cannot delete stored files, so this step is by hand.
+
+Cautions:
+- Never run `020` or `022` again after 025. If you run `022` by mistake, run `025` again and it repairs it. Do not re-run `005` to `014` either (some would quietly bring back reel tables or columns, and `009` fails).
+- If the SQL Editor says "must be owner" when 025 drops the reel storage policies, 025 still finishes with a notice. The 3 leftover policies do nothing. You can delete them under Storage > Policies.
+- `AI_SCRIPT_MODEL` and `AI_SCRIPT_EFFORT` are not used any more (they were for reel scripts). You can delete them. Keep `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` and `AI_PROVIDER` (captions, names and Autopilot).
+- In a worker pages file (`worker/pages/*.env`), the `REELS_OUTPUT` and `PREVIEW_*` keys are not used any more. An old file that still has them loads fine.
 
 ## When something is wrong
 - Header dot red, "PC offline": turn on the PC. The worker starts at login. **Generate** is disabled (the button says why) until the PC is back. "PC offline" shows 3 minutes after the PC stopped.

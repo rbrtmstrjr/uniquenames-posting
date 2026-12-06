@@ -86,16 +86,16 @@ describe("009_captions.sql on the live schema (v1 + 002..008)", () => {
     expect(m009).not.toMatch(/create (or replace )?function/i);
   });
 
-  it("is also safe on a fresh schema.sql project (keeps its pool)", async () => {
+  it("on a fresh schema.sql project (no reels table since 025) it stops at the reel columns and changes nothing", async () => {
     const db = await freshDb();
-    await db.exec(m009);
-    await db.exec(m009);
-    expect(await one(db, `select hashtags_always, hashtag_pool from settings where id=1`)).toEqual({ hashtags_always: "#uniquenames", hashtag_pool: HASHTAG_POOL_DEFAULT });
+    await db.query(`update settings set hashtag_pool='#x #y', hashtags_always='#a' where id=1`);
+    await expect(db.exec(m009)).rejects.toThrow(/relation "public\.reels" does not exist/);
+    expect(await one(db, `select hashtags_always, hashtag_pool from settings where id=1`)).toEqual({ hashtags_always: "#a", hashtag_pool: "#x #y" });
   });
 });
 
-describe("fresh schema.sql matches v1 + 002..009 (+ 010)", () => {
-  const TABLES = "('settings','reels','reel_scenes','posts')";
+describe("fresh schema.sql matches v1 + 002..009 (+ 010..025)", () => {
+  const TABLES = "('settings','posts')";
   const shape = async (db: PGlite) => ({
     columns: (await db.query(`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns
       where table_schema='public' and table_name in ${TABLES} order by table_name, column_name`)).rows,
@@ -117,9 +117,10 @@ describe("fresh schema.sql matches v1 + 002..009 (+ 010)", () => {
     await migrated.exec(stripSupabase(read("supabase", "migrations", "022_autopilot.sql"))); // 022: Autopilot (settings, posts, names, cards)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "023_front_card.sql"))); // 023: the front card (settings, cards)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "024_us_names_shop.sql"))); // 024: the shop counts and sells "Not a US name" skips (functions)
+    await migrated.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel tables and settings columns)
     const want = await shape(migrated);
     const cols = (want.columns as { table_name: string; column_name: string }[]).map((c) => `${c.table_name}.${c.column_name}`);
-    expect(cols).toEqual(expect.arrayContaining(["settings.hashtags_always", "settings.hashtag_pool", "posts.caption_style", "posts.hashtag_set", "reels.caption", "reels.hashtags"]));
+    expect(cols).toEqual(expect.arrayContaining(["settings.hashtags_always", "settings.hashtag_pool", "posts.caption_style", "posts.hashtag_set"]));
     expect(await shape(await freshDb())).toEqual(want);
   });
 });

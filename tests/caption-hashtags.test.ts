@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  cleanTag, fitsGender, HASHTAG_POOL_DEFAULT, HASHTAGS_ALWAYS_DEFAULT, legacyPool, MAX_TAGS, parseTags, pickPostTags, pickReelTags,
+  cleanTag, fitsGender, HASHTAG_POOL_DEFAULT, HASHTAGS_ALWAYS_DEFAULT, legacyPool, MAX_TAGS, parseTags, pickPostTags,
   rotatePool, setKey, splitCaption, tagProblem, tagSettings, validateTagList,
 } from "@/lib/captions/hashtags";
 
@@ -49,13 +49,13 @@ describe("hashtag validation", () => {
     expect(validateTagList("", "Always", 0, 2)).toBeNull();
   });
 
-  it("gender filter: no boy tags on girl posts, no girl tags on boy posts, neither on reels", () => {
+  it("gender filter: no boy tags on girl posts, no girl tags on boy posts", () => {
     expect(fitsGender("#babyboynames", "girl")).toBe(false);
     expect(fitsGender("#babygirlnames", "girl")).toBe(true);
     expect(fitsGender("#babygirlnames", "boy")).toBe(false);
     expect(fitsGender("#momlife", "boy")).toBe(true);
-    expect(fitsGender("#babyboynames", null)).toBe(false);
-    expect(fitsGender("#momlife", null)).toBe(true);
+    expect(fitsGender("#momlife", "girl")).toBe(true);
+    expect(fitsGender("#babyboynames", "boy")).toBe(true);
   });
 
   it("setKey ignores order and case", () => {
@@ -162,28 +162,5 @@ describe("pickPostTags", () => {
   it("two always-tags leave room for 1 theme + 1 pool tag", () => {
     const tags = pickPostTags({ always: ["#uniquenames", "#babynames"], themeTags: ["#a1", "#a2"], pool: POOL, gender: "girl", history: [] });
     expect(tags).toEqual(["#uniquenames", "#babynames", "#a1", "#babygirlnames"]);
-  });
-});
-
-describe("pickReelTags", () => {
-  it("always + 2–3 topic tags, ≤ 4, no names-pool tags", () => {
-    expect(pickReelTags({ always: ALWAYS, topicTags: ["#toddlertantrums", "#gentleparenting", "#momtips", "#extra"], pool: POOL, history: [] }))
-      .toEqual(["#uniquenames", "#toddlertantrums", "#gentleparenting", "#momtips"]);
-  });
-
-  it("never the exact same set as one of the last 10 reels: swaps in another topic tag", () => {
-    const history = [["#uniquenames", "#toddlertantrums", "#gentleparenting", "#momtips"]];
-    const tags = pickReelTags({ always: ALWAYS, topicTags: ["#toddlertantrums", "#gentleparenting", "#momtips", "#bigfeelings"], pool: POOL, history });
-    expect(tags).toEqual(["#uniquenames", "#toddlertantrums", "#gentleparenting", "#bigfeelings"]);
-  });
-
-  it("with no spare topic tag, a neutral pool tag is swapped in (never #babyboynames / #babygirlnames)", () => {
-    const history = [["#uniquenames", "#sleep", "#naps", "#bedtime"]];
-    const tags = pickReelTags({ always: ALWAYS, topicTags: ["#sleep", "#naps", "#bedtime"], pool: ["#babyboynames", "#momlife"], history });
-    expect(tags).toEqual(["#uniquenames", "#sleep", "#naps", "#momlife"]);
-  });
-
-  it("validates topic tags", () => {
-    expect(pickReelTags({ always: ALWAYS, topicTags: ["#fyp", "#Toddler Life", "#sleep"], pool: [], history: [] })).toEqual(["#uniquenames", "#sleep"]);
   });
 });

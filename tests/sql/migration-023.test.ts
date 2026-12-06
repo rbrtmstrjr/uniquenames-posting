@@ -78,6 +78,7 @@ describe("fresh schema.sql matches the live database + 023", () => {
     });
     const live = await liveDb();
     await live.exec(m023);
+    await live.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel settings columns)
     const want = await shape(live);
     expect((want.indexes as { indexname: string }[]).map((i) => i.indexname)).toContain("cards_one_cover");
     expect(await shape(await freshDb())).toEqual(want);

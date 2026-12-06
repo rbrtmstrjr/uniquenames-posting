@@ -6,7 +6,7 @@ import sys
 import time
 
 import photo_look
-from jobs import VERSION, prune_cache, prune_render_temps, rotate_log, sweep_parts
+from jobs import VERSION, prune_cache, rotate_log, sweep_parts
 from pages import MultiRunner, build_runner, discover_pages
 from render import HERE, ensure_fonts_in_background, load_env
 
@@ -37,10 +37,7 @@ def main():
     for page in pages:
         prune_cache(page.cache_dir)
         sweep_parts(page.output_root)
-        if page.reels_dir:
-            sweep_parts(page.reels_dir)
         runners.append(build_runner(page, cfg, log, prefix=multi))
-    prune_render_temps()
     comfy = runners[0].renderer.comfy
     if not multi:
         print("Unique Names worker %s -> %s (ComfyUI %s)" % (VERSION, pages[0].url, comfy), flush=True)

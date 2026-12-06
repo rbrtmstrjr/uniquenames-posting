@@ -58,11 +58,11 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.supa = OneClaimSupa()
-        self.reels = mock.Mock()
         self.logs = []
         self.r = FakeRenderer()
+        # 2.11.0: a runner makes cards only; the one-request claim (and the Autopilot flag) never depends on more
         self.run_ = jobs.Runner(self.supa, self.r, os.path.join(self.root, "out"), os.path.join(self.root, "cache"),
-                                log=self.logs.append, reels=self.reels)
+                                log=self.logs.append)
 
     def claim_args(self):
         return [a for f, a in zip(self.supa.rpcs, self.supa.rpc_args) if f == "claim_next_job"]
@@ -105,34 +105,11 @@ class OneClaimTest(Base):
         self.assertTrue(self.run_.tick())       # no photo stored: falls back to generate, which needs ComfyUI
         self.assertIn("Open ComfyUI Desktop", [u for u in self.supa.updates if u[0] == "cards"][-1][2]["error"])
 
-    def test_reel_step_sample_and_preview_go_to_the_reel_runner(self):
-        busy = []
-        self.reels.run_step.side_effect = lambda j: busy.append(self.run_.busy)
-        self.reels.run_sample.side_effect = lambda j: busy.append(self.run_.busy)
-        self.reels.run_theme_preview.side_effect = lambda j: busy.append(self.run_.busy)
-        step = {"step": "image", "reel": {"id": "r1", "title": "t"}, "scene": {"id": "s1", "position": 2}}
-        sample = {"voice": {"id": "kore", "version": 2}}
-        preview = {"theme": {"id": "clay", "version": 1}}
-        self.supa.claims += [{"kind": "reel_step", "job": step}, {"kind": "voice_sample", "job": sample},
-                             {"kind": "theme_preview", "job": preview}]
-        self.assertTrue(self.run_.tick())
-        self.assertTrue(self.run_.tick())
-        self.assertTrue(self.run_.tick())
-        self.reels.run_step.assert_called_once_with(step)
-        self.reels.run_sample.assert_called_once_with(sample)
-        self.reels.run_theme_preview.assert_called_once_with(preview)
-        self.assertEqual(busy, [True, True, True])
-        self.assertFalse(self.run_.busy)
-        self.assertEqual(self.supa.rpcs, ["claim_next_job"] * 3)
-        self.assertTrue(any("reel image: t image 2 (r1)" in m for m in self.logs))
-        self.assertTrue(any("voice sample: kore" in m for m in self.logs))
-        self.assertTrue(any("theme preview: clay" in m for m in self.logs))
-
     def test_an_unknown_kind_is_logged_not_run(self):
         self.supa.claims.append({"kind": "clip", "job": {"id": "x"}})
         self.assertFalse(self.run_.tick())
         self.assertTrue(any("unknown job kind" in m and "clip" in m for m in self.logs))
-        self.reels.run_step.assert_not_called()
+        self.assertEqual((self.run_.busy, self.run_.current, self.supa.uploads), (False, None, {}))
 
     def test_found_is_logged_once(self):
         self.run_.tick()
@@ -151,10 +128,15 @@ class OneClaimTest(Base):
             self.run_.tick()
         self.assertEqual(self.run_.one_claim_off_until, 0.0)
 
-    def test_a_cards_only_runner_never_asks_for_reel_work(self):
-        self.run_.reels = None
+    def test_a_cards_only_runner_claims_through_claim_next_job(self):
+        # 2.11.0: before, a runner that made cards only took the old calls (claim_next_job was asked only when the
+        # runner also made videos), so it never read the Autopilot flag and Autopilot never moved on
+        self.supa.claims.append({"kind": "card", "job": job()})
+        self.assertTrue(self.run_.tick())
         self.assertFalse(self.run_.tick())
-        self.assertEqual(self.supa.rpcs, ["requeue_stuck_cards", "claim_next_card"])
+        self.assertEqual(self.supa.rpcs, ["claim_next_job", "claim_next_job"])
+        self.assertNotIn("claim_next_card", self.supa.rpcs)
+        self.assertNotIn("requeue_stuck_cards", self.supa.rpcs)
 
 
 class FallbackTest(Base):
@@ -166,13 +148,12 @@ class FallbackTest(Base):
 
     def test_old_calls_and_one_log_line(self):
         self.assertFalse(self.run_.tick())
-        self.assertEqual(self.supa.rpcs, ["claim_next_job", "requeue_stuck_cards", "claim_next_card", "requeue_stuck_reels",
-                                          "claim_next_reel_step", "claim_next_voice_sample", "claim_next_theme_preview"])
+        self.assertEqual(self.supa.rpcs, ["claim_next_job", "requeue_stuck_cards", "claim_next_card"])
         self.clock.t += 3
         self.supa.rpcs.clear()
         self.assertFalse(self.run_.tick())
         # not asked again for 10 minutes; the requeue only once a minute on the old path too
-        self.assertEqual(self.supa.rpcs, ["claim_next_card", "claim_next_reel_step", "claim_next_voice_sample", "claim_next_theme_preview"])
+        self.assertEqual(self.supa.rpcs, ["claim_next_card"])
         self.assertEqual(len([m for m in self.logs if "020_one_claim.sql" in m]), 1)
 
     def test_old_requeue_once_a_minute(self):
@@ -180,9 +161,8 @@ class FallbackTest(Base):
             self.run_.tick()
             self.clock.t += 3
         self.assertEqual(self.supa.rpcs.count("requeue_stuck_cards"), 2)   # at 0 s and 60 s
-        self.assertEqual(self.supa.rpcs.count("requeue_stuck_reels"), 2)
 
-    def test_old_path_cards_and_reels_still_run(self):
+    def test_old_path_cards_still_run(self):
         self.supa.jobs.append(job())
         self.assertTrue(self.run_.tick())
         self.assertIn("cards/c1/v1.jpg", self.supa.uploads)
@@ -211,7 +191,7 @@ class IdleTest(Base):
         self.assertEqual(self.run_.idle_wait(), 3.0)
         self.clock.t += 1
         self.assertEqual(self.run_.idle_wait(), 15.0)         # a minute with nothing to do
-        self.supa.claims.append({"kind": "reel_step", "job": {"step": "timing", "reel": {"id": "r", "title": "t"}}})
+        self.supa.claims.append({"kind": "card", "job": job()})
         self.assertTrue(self.run_.tick())
         self.assertEqual(self.run_.idle_wait(), 3.0)          # back to 3 s at once after any job
         self.assertFalse(self.run_.tick())                    # an empty poll does not reset it
@@ -235,7 +215,7 @@ class IdleTest(Base):
                 self.run_.stop_event.set()
             return self.run_.stop_event.is_set()
         self.run_.stop_event.wait = wait
-        self.supa.claims.append({"kind": "voice_sample", "job": {"voice": {"id": "kore"}}})
+        self.supa.claims.append({"kind": "card", "job": job()})
         with mock.patch("jobs.threading.Thread"):              # no heartbeat thread in this test
             self.run_.run_forever()
         self.assertEqual(waits[:20], [3.0] * 20)               # 60 s of 3 s polls after the job
@@ -352,7 +332,7 @@ class HeartbeatTest(Base):
 
 class VersionTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.10.0")
+        self.assertEqual(jobs.VERSION, "2.11.0")
 
 
 if __name__ == "__main__":

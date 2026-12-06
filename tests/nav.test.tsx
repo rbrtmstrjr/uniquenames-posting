@@ -31,17 +31,20 @@ describe("nav instant feedback", () => {
     expect(current()).toEqual(["Posts"]);
   });
 
-  it("sidebar lists every page incl. Reels; the phone bar keeps 5 tabs with Reels, Themes under More", () => {
+  it("sidebar lists every page (no Reels); the phone bar keeps 4 tabs, Themes, Orders and Autopilot under More", () => {
     render(<SideNav />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Today", "Posts", "Reels", "Names", "Autopilot", "Themes", "Orders", "Settings"]);
+    expect(screen.getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Today", "Posts", "Names", "Autopilot", "Themes", "Orders", "Settings"]);
     cleanup();
     pathname = "/themes";
-    render(<BottomTabs />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Today", "Posts", "Reels", "Names", "More"]);
+    const { container } = render(<BottomTabs />);
+    expect(screen.getAllByRole("link").map((a) => a.textContent?.trim())).toEqual(["Today", "Posts", "Names", "More"]);
+    expect(container.querySelector("ul")!.className).toContain("grid-cols-4");
     expect(current()).toEqual(["More"]);
-    cleanup();
-    pathname = "/orders";
-    render(<BottomTabs />);
-    expect(current()).toEqual(["More"]);
+    for (const p of ["/orders", "/autopilot"]) {
+      cleanup();
+      pathname = p;
+      render(<BottomTabs />);
+      expect(current()).toEqual(["More"]);
+    }
   });
 });
