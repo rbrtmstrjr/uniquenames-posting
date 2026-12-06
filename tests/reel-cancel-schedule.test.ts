@@ -18,7 +18,7 @@ beforeEach(() => {
   fb.deleteVideo.mockReset();
   fb.deleteVideo.mockImplementation(async () => {});
   fake = fakeSupabase((q) => respond(q));
-  reel = { id: REEL, fb_state: "scheduled", fb_video_id: "VID1" };
+  reel = { id: REEL, fb_state: "scheduled", fb_video_id: "VID1", video_path: "video/r/v3.mp4", files_removed_at: null };
   respond = (q: Query) => (q.table === "name_reels" && isUpdate(q) ? { data: null } : q.table === "name_reels" ? { data: reel } : undefined);
 });
 
@@ -29,6 +29,22 @@ describe("cancelReelScheduleAction", () => {
     expect(await cancelReelScheduleAction(REEL)).toEqual({ ok: true });
     expect(fb.deleteVideo).toHaveBeenCalledWith("VID1");
     expect(patch()).toEqual({ fb_video_id: null, fb_permalink: null, fb_state: null, fb_scheduled_for: null, fb_error: null });
+  });
+
+  it("a scheduled reel whose video file was already cleaned up is still cancelled, with a plain message", async () => {
+    reel.video_path = null;
+    reel.files_removed_at = "2026-12-20T00:00:00Z";
+    const r = await cancelReelScheduleAction(REEL);
+    expect(r).toMatchObject({ ok: true, videoGone: true });
+    expect((r as { message: string }).message).toMatch(/already cleaned up from storage.*delete this reel and make a new one/);
+    expect(fb.deleteVideo).toHaveBeenCalledWith("VID1");
+    expect(patch()).toMatchObject({ fb_state: null, fb_video_id: null });
+  });
+
+  it("a scheduled reel without a Facebook video id cannot be cancelled", async () => {
+    reel.fb_video_id = null;
+    expect(await cancelReelScheduleAction(REEL)).toMatchObject({ ok: false, error: "This reel is not scheduled on Facebook." });
+    expect(fb.deleteVideo).not.toHaveBeenCalled();
   });
 
   it("only works for a scheduled reel", async () => {

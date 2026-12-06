@@ -72,8 +72,14 @@ export async function publishReel(sb: SupabaseClient, reelId: string, input: {
       ? "This reel may already be on Facebook. Check your Page, then use Retry anyway if it isn't there."
       : "This reel is being sent to Facebook right now. Reload the page in a moment.", "invalid");
   }
-  const settle = (state: NameReelFbState, error: string | null) =>
-    sb.from("name_reels").update({ fb_state: state, fb_error: error ? error.slice(0, 500) : null }).eq("id", reelId);
+  // Records what happened; a database error is logged and reported (the reel may still say "sending").
+  const settle = async (state: NameReelFbState, error: string | null, videoId?: string): Promise<PublishResult | null> => {
+    const { error: e } = await sb.from("name_reels")
+      .update({ fb_state: state, fb_error: error ? error.slice(0, 500) : null, ...(videoId ? { fb_video_id: videoId } : {}) }).eq("id", reelId);
+    if (!e) return null;
+    console.error("publishReel: could not record", state, e.message);
+    return no(`${error ?? "Something went wrong."} The app also could not record it (${e.message}). Check your Page and don't post this reel again yet: reload the page.`, "db");
+  };
 
   // 1. Start, then Facebook fetches the video from a short-lived signed link.
   const fb = graphClient(cfg);
@@ -86,8 +92,7 @@ export async function publishReel(sb: SupabaseClient, reelId: string, input: {
     await fb.uploadReelFromUrl(videoId, url);
   } catch (e) {
     const msg = explain(e);
-    await settle("failed", msg);
-    return no(msg, kindOf(e));
+    return (await settle("failed", msg)) ?? no(msg, kindOf(e));
   }
 
   // 2. Finish: publish now or schedule. No answer here = unknown: never retried by itself.
@@ -95,12 +100,11 @@ export async function publishReel(sb: SupabaseClient, reelId: string, input: {
     await fb.finishReel({ videoId, description: caption, scheduledAt: scheduledAt ?? undefined });
   } catch (e) {
     if (e instanceof FacebookError && e.kind === "network") {
-      await settle("unsure", UNSURE);
-      return no(UNSURE, "unsure");
+      // The id from start is kept, so the owner can find (or cancel) the reel on the Page.
+      return (await settle("unsure", UNSURE, videoId)) ?? no(UNSURE, "unsure");
     }
     const msg = explain(e);
-    await settle("failed", msg);
-    return no(msg, kindOf(e));
+    return (await settle("failed", msg)) ?? no(msg, kindOf(e));
   }
 
   // 3. On Facebook: remember it.

@@ -12,9 +12,8 @@ import { reelNamesDeps } from "@/lib/name-reels/names";
 import { sayAsProblem, spokenFor } from "@/lib/name-reels/plan";
 import { tagsInText, splitCaption } from "@/lib/captions/hashtags";
 import { withFirst, withoutId } from "@/lib/captions/history";
-import { nextSeed } from "./helpers";
+import { nextSeed, UUID_RE } from "./helpers";
 import { fail, requireOwner, type ActionResult } from "./result";
-import { UUID_RE } from "./helpers";
 import { FacebookError, facebookConfig, graphClient } from "@/lib/facebook/graph";
 import { NOT_CONNECTED, explain, type PublishResult } from "@/lib/facebook/publish";
 import { publishReel } from "@/lib/facebook/publish-reel";
@@ -23,6 +22,7 @@ type SB = SupabaseClient;
 
 const STALE = "This reel just changed (it may be being made right now). Try again.";
 const NOT_FOUND = "Reel not found.";
+const VIDEO_GONE = "Cancelled on Facebook. This reel's video file was already cleaned up from storage, so it can't be posted again. To post it, delete this reel and make a new one.";
 const NAME_SLIDES_ONLY = "Only a name slide can be changed this way.";
 const FB_LOCKED = new Set(["published", "scheduled", "publishing"]);
 
@@ -273,7 +273,7 @@ export async function publishReelAction(reelId: string, input: {
 }
 
 /** Cancel a scheduled reel: Facebook deletes it, and the reel here is editable again. */
-export async function cancelReelScheduleAction(reelId: string): Promise<ActionResult> {
+export async function cancelReelScheduleAction(reelId: string): Promise<ActionResult<{ videoGone?: boolean; message?: string }>> {
   await requireOwner();
   if (!UUID_RE.test(reelId ?? "")) return fail(NOT_FOUND);
   const cfg = facebookConfig();
@@ -296,5 +296,7 @@ export async function cancelReelScheduleAction(reelId: string): Promise<ActionRe
   }).eq("id", reelId);
   if (saveError) return fail(`Cancelled on Facebook, but the app could not record it: ${saveError.message}`);
   revalidatePath("/reels");
+  // The worker removes a reel's video 2 days after it goes live, so a long-scheduled reel may have lost it already.
+  if (!reel.video_path || reel.files_removed_at) return { ok: true, videoGone: true, message: VIDEO_GONE };
   return { ok: true };
 }

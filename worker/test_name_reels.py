@@ -331,9 +331,15 @@ class CleanupTest(Base):
         self.assertEqual(self.steps.cleanup_due(self.NOW), 1)
         table, query = self.supa.selects[0]
         self.assertEqual(table, "name_reels")
-        for part in ("video_path=not.is.null", "files_removed_at=is.null", "fb_state=in.(published,scheduled)",
-                     "fb_attempt_at=lt.2026-12-08T12%3A00%3A00%2B00%3A00"):
+        cut = "2026-12-08T12%3A00%3A00%2B00%3A00"
+        for part in ("video_path=not.is.null", "files_removed_at=is.null",
+                     "or=(and(fb_state.eq.published,fb_attempt_at.lt.%s),and(fb_state.eq.scheduled,fb_scheduled_for.lt.%s))" % (cut, cut)):
             self.assertIn(part, query)
+        # A scheduled reel is judged by when it goes live, never by when it was scheduled (fb_attempt_at): one scheduled
+        # 10 days ahead, 3 days ago, is kept; and it stays one request.
+        self.assertNotIn("fb_state=in.", query)
+        self.assertNotIn("fb_state.eq.scheduled,fb_attempt_at", query)
+        self.assertEqual(len(self.supa.selects), 1)
         self.assertEqual(sorted(self.supa.removed), sorted([
             "video/r1/v3.mp4", "music/r1/v3.flac", "voice/r1/s0.mp3", "voice/r1/s1.mp3", "voice/r1/s2.mp3", "photos/r1/s1.jpg"]))
         self.assertNotIn("photos/r1/s0.jpg", self.supa.removed)       # the hook's photo stays

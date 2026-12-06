@@ -324,7 +324,7 @@ class ReelSteps:
 
     # ------------------------------------------------------------ cleanup
     def cleanup_due(self, now=None):
-        """Storage cleanup, at most once an hour: reels published or scheduled more than 2 days ago lose their video, music,
+        """Storage cleanup, at most once an hour: reels that went live more than 2 days ago (published: when it was posted; scheduled: when it goes live) lose their video, music,
         voice lines and every photo except the hook's (the PC copy of the video stays). Returns how many reels it cleaned."""
         clock = time.time()
         if clock < self.next_cleanup:
@@ -333,9 +333,10 @@ class ReelSteps:
         now = now or datetime.datetime.now(datetime.timezone.utc)
         cutoff = (now - datetime.timedelta(days=CLEANUP_AFTER_DAYS)).isoformat()
         rows = self.supa.select(
-            "name_reels", "video_path=not.is.null&files_removed_at=is.null&fb_state=in.(published,scheduled)"
-            "&fb_attempt_at=lt.%s&select=id,video_path,music_path,name_reel_slides(kind,photo_path,voice_path)&limit=20"
-            % urllib.parse.quote(cutoff, safe=""))
+            "name_reels", "video_path=not.is.null&files_removed_at=is.null"
+            "&or=(and(fb_state.eq.published,fb_attempt_at.lt.%(c)s),and(fb_state.eq.scheduled,fb_scheduled_for.lt.%(c)s))"
+            "&select=id,video_path,music_path,name_reel_slides(kind,photo_path,voice_path)&limit=20"
+            % {"c": urllib.parse.quote(cutoff, safe="")})
         done = 0
         for r in rows or []:
             paths = [r.get("video_path"), r.get("music_path")]

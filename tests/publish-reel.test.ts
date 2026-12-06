@@ -103,6 +103,20 @@ describe("publishReel", () => {
     expect(r).toMatchObject({ ok: false, errorKind: "unsure" });
     expect(lastPatch()).toMatchObject({ fb_state: "unsure" });
     expect(String(lastPatch().fb_error)).toMatch(/may or may not be on your Page/);
+    expect(lastPatch().fb_video_id).toBe("VID1");
+  });
+
+  it("when the failure cannot be recorded, it says so and not to post again yet", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    fb.finishReel.mockRejectedValueOnce(new FacebookError("Facebook did not answer (timed out).", "network"));
+    const inner = respond;
+    respond = (q: Query) => (q.table === "name_reels" && isUpdate(q) && !op(q, "or") && "fb_error" in (op(q, "update")![1] as object) && (op(q, "update")![1] as { fb_state?: string }).fb_state === "unsure"
+      ? { error: { message: "db down" } } : inner(q));
+    const r = await publishReel(sb(), REEL, { caption: "Old. #a" });
+    expect(r).toMatchObject({ ok: false, errorKind: "db" });
+    expect((r as { error: string }).error).toMatch(/don't post this reel again yet/);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it("another error at finish, or at start or upload, is failed with Facebook's message", async () => {

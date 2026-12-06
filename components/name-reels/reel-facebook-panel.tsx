@@ -63,7 +63,7 @@ export function ReelFacebookPanel({ reel, caption, connected, onPatch }: {
     setBusy(null);
     if (!r.ok) { toast.error(r.error); return; }
     onPatch({ fb_state: null, fb_video_id: null, fb_permalink: null, fb_scheduled_for: null, fb_error: null });
-    toast.success("Schedule cancelled. The reel is back to ready.");
+    toast.success(r.message ?? "Schedule cancelled. The reel is back to ready.", r.message ? { duration: 15000 } : undefined);
   };
 
   const buttons = (retry: boolean) => (

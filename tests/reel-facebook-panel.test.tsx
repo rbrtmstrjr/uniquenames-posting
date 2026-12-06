@@ -77,6 +77,14 @@ describe("ReelFacebookPanel", () => {
     expect(onPatch).toHaveBeenCalledWith(expect.objectContaining({ fb_state: null, fb_video_id: null, fb_scheduled_for: null }));
   });
 
+  it("cancelling a reel whose video is gone shows the server's message instead of back to ready", async () => {
+    cancelReelScheduleAction.mockResolvedValueOnce({ ok: true, videoGone: true, message: "Cancelled on Facebook. The video was cleaned up." });
+    render(<ReelFacebookPanel reel={reel({ fb_state: "scheduled", fb_scheduled_for: new Date(Date.now() + 3600_000).toISOString() })} caption="c" connected onPatch={vi.fn()} />);
+    fireEvent.click(btn(/Cancel schedule/));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Cancel schedule/ })); });
+    expect(toast.success).toHaveBeenCalledWith("Cancelled on Facebook. The video was cleaned up.", expect.anything());
+  });
+
   it("a posted reel links to it; an unsure one offers only a deliberate Retry anyway", () => {
     render(<ReelFacebookPanel reel={reel({ fb_state: "published", fb_permalink: "https://www.facebook.com/reel/V" })} caption="c" connected onPatch={vi.fn()} />);
     expect(screen.getByText("Posted to Facebook")).toBeTruthy();
