@@ -10,9 +10,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import type { PreviewSample } from "@/components/settings/card-text";
 import { activePack } from "@/packs";
 
-// "Set up voices" (Gemini reference clips, up to ~270 s per call) runs from this page.
-export const maxDuration = 300;
-
 /** The latest finished card's clean photo + text for the text preview (the built-in sample if none). */
 async function previewSample(sb: Awaited<ReturnType<typeof createClient>>): Promise<PreviewSample | undefined> {
   // Never the closing card (010) or the front card (023): their text is not a name.

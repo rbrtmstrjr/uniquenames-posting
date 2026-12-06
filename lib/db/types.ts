@@ -83,25 +83,10 @@ export interface SettingsRow {
   title_font: string; meaning_font: string; mark_font: string;
   title_size: number; meaning_size: number; mark_size: number;
   text_position: TextPosition; caption_ai: boolean;
-  /** Reels (migration 005; absent before it runs): max images per reel (10–40, default 40). */
-  reel_max_images?: number;
-  /** Reels (migration 005): a reference voice clip in the `reels` bucket; null = Chatterbox's built-in voice. */
-  reel_voice_path?: string | null;
-  /** Reels (migration 006; absent before it runs): the default narrator, a reel_voices id (default 'gacrux'). */
-  reel_voice_id?: string;
-  /** Narration speed (ffmpeg atempo) 1.00–1.25, default 1.05 (1.12 before 014). numeric(3,2) in Postgres. */
-  reel_speed?: number;
-  /** Background music under the voice (default on) and its volume in % (5–40, default 18). */
-  reel_music?: boolean;
-  reel_music_volume?: number;
-  /** Reels (migration 007; absent before it runs): the default visual theme, a reel_themes id (default 'crayon' from 012). */
-  reel_theme_id?: ReelThemeId;
   /** Captions (migration 009; absent before it runs): the tags on every post (≤ 2) and the pool one tag per post is rotated from. */
   hashtags_always?: string; hashtag_pool?: string;
   /** Closing card (migration 010; absent before it runs): on/off and its messages, one per line ("/" = a line break, {gender}). */
   cta_enabled?: boolean; cta_messages?: string;
-  /** Reels (migration 014; absent before it runs): draw the on-screen step labels (default on). */
-  reel_labels?: boolean;
   /** Name Nest (migration 015; absent before it runs): how the PC stamps a card ('classic' = Unique Names). */
   card_layout?: CardLayout;
   updated_at: string;
@@ -110,27 +95,10 @@ export interface SettingsRow {
   /** Front card (migration 023; absent before it runs): a front card on every new post (default on). */
   cover_enabled?: boolean;
 }
-export type VoiceSampleStatus = "missing" | "queued" | "making" | "ready" | "failed";
-/** A narrator voice (migration 006): 30 Gemini voices cloned by Chatterbox from a reference clip + 'builtin'. */
-export interface ReelVoiceRow {
-  /** The Gemini voice name in lower case, or 'builtin'. */
-  id: string;
-  label: string;
-  /** Gemini's descriptor ("Warm", "Firm", ...). */
-  tone: string;
-  gender: "female" | "male" | null;
-  /** `voices/<id>/ref.wav` in the reels bucket (null for builtin, or until Set up voices made it). */
-  ref_path: string | null;
-  /** `voices/<id>/sample-v<version>.wav`. */
-  sample_path: string | null;
-  sample_status: VoiceSampleStatus;
-  /** The calm/speed settings the sample was made with; differs from the current ones = stale. */
-  sample_key: string | null;
-  error: string | null;
-  version: number; claimed_at: string | null; created_at: string; updated_at: string;
-}
-/** What claim_next_voice_sample() returns to the PC (null = nothing to do). */
-export interface VoiceSampleClaim { voice: ReelVoiceRow }
+/*
+ * Leftovers of the removed Reels feature. Only lib/reels and the old migration tests (tests/sql/migration-007, -008
+ * and -012) still use them; they go together with those tests and migration 025.
+ */
 /** The 8 visual themes of migration 007 (hidden from 012 on: kept so old reels can still re-render / redo images). */
 export const LEGACY_THEME_IDS = ["knitted", "animated3d", "watercolor", "clay", "papercraft", "anime", "sketch", "cinematic"] as const;
 export type LegacyThemeId = (typeof LEGACY_THEME_IDS)[number];
@@ -169,8 +137,6 @@ export interface ReelThemeRow {
   error: string | null;
   version: number; claimed_at: string | null; created_at: string; updated_at: string;
 }
-/** What claim_next_theme_preview() returns to the PC (null = nothing to do). */
-export interface ThemePreviewClaim { theme: ReelThemeRow }
 /**
  * The camera move per line (reel_scenes_motion_check). New scripts only use push_in / pull_out / hold (008); the pans,
  * tilts and punch stay valid for rows written before 008 (the render plays them as push_in / pull_out).
@@ -185,73 +151,11 @@ export type ReelShotSize = (typeof REEL_SHOT_SIZES)[number];
 /** Who is in a line's picture (migration 008, reel_scenes_subject_check): mom = the parent, baby = the child. */
 export const REEL_SUBJECTS = ["mom", "baby", "both", "object", "none"] as const;
 export type ReelSubject = (typeof REEL_SUBJECTS)[number];
-/** Reel lifecycle (migration 005). script = waiting for review; queued..rendering = the PC is working on it. */
-export type ReelStatus = "script" | "queued" | "voicing" | "imaging" | "rendering" | "ready" | "needs_attention" | "failed";
-export type ReelSceneStatus = "pending" | "queued" | "generating" | "done" | "failed" | "skipped";
 /** The script's two characters (reels.doll_cast); the short tags (playbook v2) are absent on older reels. */
 export interface ReelCast {
   adult: string; child: string; adult_tag?: string; child_tag?: string;
   /** The child's age phrase put first in every picture of the child ("a 10-month-old baby boy"); absent on older reels. */
   child_age?: string;
-}
-/** One Whisper word with its times in seconds. */
-export interface ReelWord { word: string; start: number; end: number }
-export interface ReelRow {
-  id: string; title: string; topic: string | null;
-  /** The early-childhood stage the script targets (newborn | baby | toddler | preschooler). */
-  stage: string | null;
-  doll_cast: ReelCast; status: ReelStatus; error: string | null;
-  voice_path: string | null; words: ReelWord[] | null; preview_path: string | null; pc_path: string | null;
-  /** numeric in Postgres; PostgREST returns it as a number. */
-  duration_s: number | null;
-  /** Migration 006 (absent before it runs): the narrator (null = settings.reel_voice_id). */
-  voice_id?: string | null;
-  /** Migration 006: null = music not made yet; '' = the music step failed (voice only); else `<id>/music-v<n>.flac`. */
-  music_path?: string | null;
-  /** Migration 007 (absent before it runs): the visual theme (null = settings.reel_theme_id). */
-  theme_id?: ReelThemeId | null;
-  /** Migration 008 (absent before it runs): the hook card shown over the first 3.5 s (null = none). */
-  hook_text?: string | null;
-  /** Migration 009 (absent before it runs): the post caption written after the script and its hashtags (null = none yet). */
-  caption?: string | null; hashtags?: string | null;
-  /** Migration 014 (absent before it runs): the script's format (lib/reels/formats) and its topic-bank idea (null = a typed topic or an older reel). */
-  format?: string | null; topic_id?: string | null;
-  version: number; claimed_at: string | null; started_at: string | null; finished_at: string | null;
-  created_at: string; updated_at: string;
-}
-export interface ReelSceneRow {
-  id: string; reel_id: string; position: number; beat: string;
-  /** The script's plain picture idea (the review page edits it; image_prompt is built from it). */
-  idea: string;
-  narration: string; image_prompt: string; seed: number;
-  status: ReelSceneStatus; photo_path: string | null; attempts: number; error: string | null;
-  start_s: number | null; end_s: number | null; version: number; claimed_at: string | null;
-  /** Migration 007 (absent before it runs): the line's feeling, body language + hands, framing (all null until the script sets them). */
-  emotion?: string | null; action?: string | null; shot?: string | null;
-  /** Migration 007: a key line (gets the 'punch' emphasis); default false. */
-  key_moment?: boolean;
-  /** Migration 007: the camera move the render uses; null = the render picks one. */
-  motion?: ReelMotion | null;
-  /** Migration 008 (absent before it runs): the shot size and who is in the picture (null on older lines). */
-  shot_size?: ReelShotSize | null; subject?: ReelSubject | null;
-  /** Migration 008: a stressed word / short phrase of the narration (verbatim) that gets an instant punch-in; null = none. */
-  punch?: string | null;
-  /** Migration 008: a time jump before this line (the render dissolves into it); default false. */
-  time_jump?: boolean;
-  /** Migration 012 (absent before it runs): the guide styles' "The feeling is …" phrase (null = from the emotion). */
-  feeling?: string | null;
-  /** Migration 012: Red Thread's thread state for this line (null = from the emotion). */
-  thread?: ReelThread | null;
-  /** Migration 014 (absent before it runs): the short label drawn while the line is spoken (null = none). */
-  on_screen?: string | null;
-  created_at: string; updated_at: string;
-}
-/** What claim_next_reel_step(p_no_comfy) returns to the PC (null = nothing to do). */
-export interface ReelStepClaim {
-  /** music (006) runs under the reel status 'voicing'. */
-  step: "voice" | "timing" | "music" | "image" | "render";
-  reel: ReelRow;
-  scene: ReelSceneRow | null;
 }
 export interface WorkerStatusRow {
   id: 1; last_seen: string | null; comfyui_ok: boolean; gpu: string | null; current_card_id: string | null;

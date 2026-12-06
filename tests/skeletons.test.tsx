@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { NamesSkeleton, PostDetailSkeleton, PostsSkeleton, ReelDetailSkeleton, ReelsSkeleton, SettingsSkeleton, ThemesSkeleton, TodaySkeleton } from "@/components/skeletons/page-skeletons";
+import { NamesSkeleton, PostDetailSkeleton, PostsSkeleton, SettingsSkeleton, ThemesSkeleton, TodaySkeleton } from "@/components/skeletons/page-skeletons";
 import TodayLoading from "@/app/(app)/loading";
 import PostsLoading from "@/app/(app)/posts/loading";
 import PostLoading from "@/app/(app)/posts/[id]/loading";
@@ -40,14 +40,6 @@ describe("route skeletons", () => {
     expect(tiles(posts)).toBe(36);
     cleanup();
     expect(tiles(render(<PostDetailSkeleton />).container)).toBe(8);
-  });
-
-  it("reels: 6 list cards with a 9:16 thumb each, a reel page with 10 9:16 image tiles", () => {
-    const reels = render(<ReelsSkeleton />).container;
-    expect(reels.querySelectorAll("li").length).toBe(6);
-    expect(reels.querySelectorAll('[class*="aspect-[9/16]"]').length).toBe(6);
-    cleanup();
-    expect(render(<ReelDetailSkeleton />).container.querySelectorAll('[class*="aspect-[9/16]"]').length).toBe(10);
   });
 
   it("only uses shimmer blocks that are hidden from screen readers", () => {

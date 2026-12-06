@@ -108,37 +108,17 @@ describe("SettingsForm (shadcn controls)", () => {
     expect(callAction).toHaveBeenCalledTimes(1);
   });
 
-  it("Reels: 'Images per reel' slider 10–40 with a value label; it is sent on Save", async () => {
-    render(<SettingsForm initial={{ ...initial, reel_max_images: 10 }} />);
-    const sl = screen.getByRole("slider", { name: "Images per reel" });
-    expect([sl.getAttribute("aria-valuemin"), sl.getAttribute("aria-valuemax"), sl.getAttribute("aria-valuenow")]).toEqual(["10", "40", "10"]);
-    fireEvent.keyDown(sl, { key: "ArrowRight" });
-    expect(sl.getAttribute("aria-valuenow")).toBe("11");
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    expect(await captured()).toMatchObject({ reel_max_images: 11 });
-  });
-
-  it("Reels (014): an 'On-screen step labels' switch bound to reel_labels, sent on Save", async () => {
-    render(<SettingsForm initial={{ ...initial, reel_max_images: 20, reel_labels: true }} />);
-    const sw = screen.getByRole("switch", { name: "On-screen step labels" });
-    expect(sw.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(sw);
-    expect(sw.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    expect(await captured()).toMatchObject({ reel_labels: false });
-  });
-
-  it("Reels: before 014 (no reel_labels) the switch is hidden and never sent", async () => {
-    render(<SettingsForm initial={{ ...initial, reel_max_images: 20 }} />);
+  it("no Reels sections; a database before 025 (reel columns still there) never gets them sent on Save", async () => {
+    const before025 = { ...initial, reel_max_images: 20, reel_voice_id: "gacrux", reel_speed: 1.05, reel_music: true, reel_music_volume: 18, reel_theme_id: "crayon", reel_labels: true } as SettingsRow;
+    render(<SettingsForm initial={before025} />);
+    expect(screen.queryByText(/reel/i)).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Images per reel" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "On-screen step labels" })).toBeNull();
+    expect(screen.getAllByRole("slider").map((s) => s.getAttribute("aria-label"))).toEqual(["Fewest cards (Auto)", "Most cards (Auto)", "Name size", "Meaning size", "Watermark size"]);
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    expect(await captured()).not.toHaveProperty("reel_labels");
-  });
-
-  it("Reels: before migration 005 (no column) the slider shows 40 and says to run 005", () => {
-    render(<SettingsForm initial={initial} />);
-    expect(screen.getByRole("slider", { name: "Images per reel" }).getAttribute("aria-valuenow")).toBe("40");
-    expect(screen.getByText(/005_reels\.sql/)).toBeTruthy();
+    const sent = await captured() as Record<string, unknown>;
+    expect(Object.keys(sent).filter((k) => k.startsWith("reel_"))).toEqual([]);
+    expect(sent).toMatchObject({ caption_template: "Unique {gender} names", handle: "@unique_names", min_images: 9, max_images: 13, sound_on: true });
   });
 });
 
