@@ -1,6 +1,6 @@
 import type { PackShared } from "../types";
 
-// Unique Names (@unique_names), the client-safe part: brand, default hashtags, closing-card messages and voices.
+// Unique Names (@unique_names), the client-safe part: brand, default hashtags and closing-card messages.
 // Every value is today's live value, word for word (tests/pack-snapshots + tests/packs prove it).
 
 export const UNIQUE_NAMES_SHARED: PackShared = {
@@ -53,16 +53,6 @@ export const UNIQUE_NAMES_SHARED: PackShared = {
     "Follow for a fresh list / of unique {gender} names.",
     "New names every day. / Follow along!",
   ].join("\n"),
-  // The house voices (worker voice.HOUSE_VOICES), Gacrux first and the default.
-  voices: {
-    house: [
-      { id: "gacrux", label: "Gacrux", tone: "Mature" },
-      { id: "sulafat", label: "Sulafat", tone: "Warm" },
-      { id: "vindemiatrix", label: "Vindemiatrix", tone: "Gentle" },
-      { id: "achernar", label: "Achernar", tone: "Soft" },
-    ],
-    default: "gacrux",
-  },
   // The supabase/schema.sql column defaults (the live project keeps its own rows).
   cardText: { titleFont: "poppins", meaningFont: "poppins", markFont: "poppins", layout: "classic" },
   namePicker: { order: "oldest" },

@@ -12,7 +12,6 @@ export function settingsSeed(p: PackShared) {
     hashtags_always: p.hashtags.always,
     hashtag_pool: p.hashtags.pool,
     cta_messages: p.ctaMessages,
-    reel_voice_id: p.voices.default,
     title_font: p.cardText.titleFont,
     meaning_font: p.cardText.meaningFont,
     mark_font: p.cardText.markFont,

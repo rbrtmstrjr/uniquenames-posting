@@ -19,11 +19,21 @@ const ALL = [
 const earlier = ALL.map((m) => stripSupabase(read("supabase", "migrations", m)));
 const m020raw = read("supabase", "migrations", "020_one_claim.sql");
 const m020 = stripSupabase(m020raw);
+const m021 = stripSupabase(read("supabase", "migrations", "021_facebook_posting.sql"));
+const m022 = stripSupabase(read("supabase", "migrations", "022_autopilot.sql"));
+const m025 = stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"));
 const SIG = "public.claim_next_job(boolean, boolean, boolean)";
 
 async function liveDb(upTo = ALL.length) {
   const db = new PGlite();
   for (const sql of [v1, ...earlier.slice(0, upTo)]) await db.exec(sql);
+  return db;
+}
+/** The database these tests are about: up to 022 (claim_next_job with the reel steps and the Autopilot flag). 025
+ * removed Reels, so schema.sql no longer has them; migration-025.test.ts covers the claim after that. */
+async function claimDb() {
+  const db = await liveDb();
+  for (const sql of [m020, m021, m022]) await db.exec(sql);
   return db;
 }
 
@@ -135,17 +145,19 @@ describe("020_one_claim.sql on the live schema (v1 + 002..019)", () => {
     expect((await db.query(`select 1 from pg_proc where proname = 'claim_next_job'`)).rows).toEqual([]);
   });
 
-  it("fresh schema.sql has the same claim_next_job", async () => {
+  it("fresh schema.sql has the same claim_next_job (after 022 adds the autopilot flag and 025 removes the reel steps)", async () => {
     const def = async (db: PGlite) => (await one<{ d: string }>(db, `select pg_get_functiondef('${SIG}'::regprocedure) d`)).d.replace(/\r\n/g, "\n");
     const migrated = await liveDb();
-    await migrated.exec(m020);
-    await migrated.exec(stripSupabase(read("supabase", "migrations", "022_autopilot.sql"))); // 022 adds the autopilot flag to the answers
+    for (const sql of [m020, m022, m025]) await migrated.exec(sql);
     expect(await def(await freshDb())).toBe(await def(migrated));
   });
 
-  it("is also safe on a fresh schema.sql project", async () => {
+  it("on a fresh schema.sql project (no reels since 025) it stops with its message and leaves claim_next_job alone", async () => {
     const db = await freshDb();
-    await db.exec(m020);
+    const def = async () => (await one<{ d: string }>(db, `select pg_get_functiondef('${SIG}'::regprocedure) d`)).d;
+    const before = await def();
+    await expect(db.exec(m020)).rejects.toThrow(/020_one_claim\.sql needs 006_reel_voices\.sql and 007_reel_themes\.sql first/);
+    expect(await def()).toBe(before);
     await card(db);
     expect(await claim(db)).toMatchObject({ kind: "card", job: { job: "generate" } });
   });
@@ -172,13 +184,13 @@ describe("020 Supabase-only block", () => {
 // ------------------------------------------------------------------ the order
 describe("claim_next_job: the same order as the old one-by-one calls", () => {
   it("answers null when there is nothing to do", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     expect(await claim(db)).toBeNull();
     expect(await claim(db, false)).toBeNull();
   });
 
   it("wraps each kind's own answer: {kind, job}", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     const c = await card(db);
     const got = await claim(db);
     expect(got).toMatchObject({ kind: "card", job: { job: "generate", card: { id: c, status: "generating", attempts: 1 }, fonts: null } });
@@ -187,7 +199,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("cards first (restamps before new photos), then reel steps, voice samples, theme previews", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     await queuePreview(db, "clay");
     await queueSample(db, "gacrux");
     await reel(db, { scenes: ["queued"] });
@@ -201,7 +213,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("restamp first, then the oldest queued card", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     const old = await card(db, { queuedAgo: "3 minutes" });
     const young = await card(db, { queuedAgo: "1 minute" });
     const restamp = await card(db, { status: "restamp" });
@@ -215,7 +227,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("with ComfyUI closed: restamps only, then the reel steps that don't need it; no voice samples or previews", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     await queuePreview(db, "clay");
     await queueSample(db, "gacrux");
     const queued = await card(db);
@@ -235,7 +247,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("p_music: true gets the music step after timing; false (an older worker) goes straight to the images", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     const r = await reel(db, { voice: "v", words: true });
     expect(await claim(db, true, { music: false })).toMatchObject({ kind: "reel_step", job: { step: "image" } });
     await db.query(`update reels set claimed_at=null where id=$1`, [r]);
@@ -244,7 +256,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("p_requeue releases stuck claims first (cards after 5 minutes, reels / samples / previews after 10)", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     const stuck = await card(db, { status: "generating", claimedAgo: "6 minutes", attempts: 1 });
     expect(await claim(db, true, { requeue: false })).toBeNull();
     expect(await one(db, `select status from cards where id=$1`, [stuck])).toEqual({ status: "generating" });
@@ -260,7 +272,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("a card found on a requeue poll skips the reel requeue, exactly like the old worker", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     await card(db);
     await db.query(`update reel_voices set sample_status='making', ref_path='x', claimed_at = now() - interval '11 minutes' where id='kore'`);
     expect(await claim(db)).toMatchObject({ kind: "card" });
@@ -268,7 +280,7 @@ describe("claim_next_job: the same order as the old one-by-one calls", () => {
   });
 
   it("nothing for reels while a card is being made; a stale card claim does not block", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     await reel(db);
     const c = await card(db, { status: "generating", claimedAgo: "1 minute", attempts: 1 });
     expect(await claim(db, true, { requeue: false })).toBeNull();
@@ -329,7 +341,7 @@ async function randomWorld(db: PGlite, r: () => number) {
 
 describe("claim_next_job parity with the old sequence (random worlds)", () => {
   it("hands out the same jobs in the same order with the same side effects", async () => {
-    const db = await freshDb();
+    const db = await claimDb();
     let jobs = 0;
     const seen = new Set<string>();
     for (let seed = 1; seed <= 60; seed++) {

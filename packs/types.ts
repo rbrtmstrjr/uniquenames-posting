@@ -44,8 +44,6 @@ export interface PackBrand {
   colors: { light: ColorTokens; dark: ColorTokens; themeColor: { light: string; dark: string } };
 }
 
-export interface HouseVoice { id: string; label: string; tone: string }
-
 /** The client-safe part of a pack: what Settings, the shell and the login page need in the browser. */
 export interface PackShared {
   id: string;
@@ -56,8 +54,6 @@ export interface PackShared {
   hashtags: { always: string; pool: string };
   /** One closing-card message per line ("/" = a line break, {gender} = boy / girl). */
   ctaMessages: string;
-  /** The narrators offered (house voices, in order) and the default one. */
-  voices: { house: readonly HouseVoice[]; default: string };
   /** The card fonts (catalog ids) and the card layout a new project starts with (settings, migration 015). */
   cardText: { titleFont: string; meaningFont: string; markFont: string; layout: CardLayout };
   /** The card dialog's "My names" tab: 'us-rank' = the best US rank first (migration 015), then oldest; 'oldest' = oldest first. */

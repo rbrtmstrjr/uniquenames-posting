@@ -99,14 +99,13 @@ describe("name-nest: brand", () => {
 
 describe("name-nest: settings seed", () => {
   const seed = settingsSeed(NN);
-  it("handle, tags, closing cards, voice, fonts and the card layout", () => {
+  it("handle, tags, closing cards, fonts and the card layout", () => {
     expect(seed).toMatchObject({ handle: "@namenest", hashtags_always: "#namenest", card_layout: "name-nest", title_font: "dmserif", meaning_font: "nunito", mark_font: "nunito" });
     const ids = catalog.fonts.map((f) => f.id);
     for (const f of [seed.title_font, seed.meaning_font, seed.mark_font]) expect(ids).toContain(f);
     expect(validateTagList(seed.hashtag_pool, "pool", 3, 30)).toBeNull();
     expect(seed.hashtag_pool.split(" ")).toHaveLength(12);
     expect(validateTagList(seed.hashtags_always, "always", 1, 2)).toBeNull();
-    expect(NN.voices.house.map((v) => v.id)).toContain(seed.reel_voice_id);
   });
 
   it("eight valid closing-card messages, none of them bait", () => {

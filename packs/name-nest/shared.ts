@@ -1,7 +1,7 @@
 import type { PackShared } from "../types";
 
-// Name Nest – Baby Names & Parenting (@namenest), the client-safe part: brand, default hashtags, closing-card messages,
-// voices and the card text a new project starts with. A US-only page (docs/superpowers/specs/
+// Name Nest – Baby Names & Parenting (@namenest), the client-safe part: brand, default hashtags, closing-card messages
+// and the card text a new project starts with. A US-only page (docs/superpowers/specs/
 // 2026-10-10-niche-packs-name-nest-design.md): strawberry red & cream, never Unique Names' texts, tags or looks.
 
 /** The brand palette (owner, 2026-10-10). */
@@ -62,16 +62,6 @@ export const NAME_NEST_SHARED: PackShared = {
     "Pull up a chair, mama. / Follow for daily name ideas.",
     "More {gender} names are on the way. / Follow so you catch them.",
   ].join("\n"),
-  // The same house voices (every Gemini voice speaks American English); Sulafat ("Warm") is the default narrator.
-  voices: {
-    house: [
-      { id: "sulafat", label: "Sulafat", tone: "Warm" },
-      { id: "gacrux", label: "Gacrux", tone: "Mature" },
-      { id: "vindemiatrix", label: "Vindemiatrix", tone: "Gentle" },
-      { id: "achernar", label: "Achernar", tone: "Soft" },
-    ],
-    default: "sulafat",
-  },
   // A warm serif name over a clean rounded sans (Unique Names: Poppins), stamped in the Name Nest layout.
   cardText: { titleFont: "dmserif", meaningFont: "nunito", markFont: "nunito", layout: "name-nest" },
   namePicker: { order: "us-rank" },
