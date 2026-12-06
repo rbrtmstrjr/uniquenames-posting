@@ -4,7 +4,7 @@ import { memoryRepo } from "./helpers/autopilot-memory";
 import { MAX_REMAKES, WAIT_COMFY, tick, type EngineDeps } from "@/lib/autopilot/engine";
 import { CARD_CHANGED_AFTER_CHECK } from "@/lib/facebook/schedule";
 import { runCost, summarize } from "@/lib/autopilot/summary";
-import { styleFor } from "@/lib/autopilot/plan";
+import { dayLabel, styleFor } from "@/lib/autopilot/plan";
 
 const NOW = Date.parse("2026-11-20T03:00:00Z");
 const run = (o: Partial<AutopilotRunRow> = {}): AutopilotRunRow => ({ id: "run1", status: "running", days: 1, first_day: "2026-11-21", message: null, events: [],
@@ -87,6 +87,46 @@ describe("tick", () => {
     expect(pick).toHaveBeenCalledTimes(2);
     expect(m.db.items[0]).toMatchObject({ state: "held", note: "Only 3 good girl names" });
     expect(d.createPost).not.toHaveBeenCalled();
+  });
+
+  const twoWordDay = () => Array.from({ length: 30 }, (_, k) => `2026-11-${String(k + 1).padStart(2, "0")}`).find((x) => styleFor(x, "morning") === "two-word")!;
+
+  it("a two-word post that keeps running out of time asks for single names on its last (3rd) try", async () => {
+    const day = twoWordDay();
+    const pick = vi.fn(async (it: { style: string }) => it.style === "two-word"
+      ? { kind: "retry" as const, error: "Ran out of time picking names; trying again.", usage, added: [], skipped: [] }
+      : { kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], style: "single" as const });
+    const { m, d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never });
+    await tick(d);
+    await tick(d);
+    expect(m.db.items[0]).toMatchObject({ state: "planned", attempts: 2 });
+    expect(d.createPost).not.toHaveBeenCalled();
+    await tick(d);
+    expect(pick.mock.calls.map((c) => c[0].style)).toEqual(["two-word", "two-word", "single"]);
+    expect(d.createPost).toHaveBeenCalledWith(expect.objectContaining({ style: "single" }));
+    expect(m.db.items[0]).toMatchObject({ state: "making" });
+    expect(m.db.runs[0].events.map((e) => e.text)).toContain(`${dayLabel(day)} · Letter S · girl: too few two-word names, made with single names.`);
+  });
+
+  it("with little time left after a two-word hold, the single fallback waits for the next tick", async () => {
+    const day = twoWordDay();
+    let t = NOW;
+    const pick = vi.fn(async () => { t += 120_000; return { kind: "hold" as const, why: "Only 5 good girl names", usage, added: [], skipped: [] }; });
+    const { m, d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never, now: () => t });
+    await tick(d);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(m.db.items[0]).toMatchObject({ state: "planned", attempts: 1 });
+    expect(d.createPost).not.toHaveBeenCalled();
+  });
+
+  it("logs one event when a two-word post is made with single names after the in-tick fallback", async () => {
+    const day = twoWordDay();
+    const pick = vi.fn(async (it: { style: string }) => it.style === "two-word"
+      ? { kind: "hold" as const, why: "Only 5", usage, added: [], skipped: [] }
+      : { kind: "ok" as const, nameIds: ["n0"], usage, added: [], skipped: [], style: "single" as const });
+    const { m, d } = setup({ items: [item("i1", { day })] }, { pickNames: pick as never });
+    await tick(d);
+    expect(m.db.runs[0].events.filter((e) => /too few two-word names/.test(e.text)).map((e) => e.text)).toEqual([`${dayLabel(day)} · Letter S · girl: too few two-word names, made with single names.`]);
   });
 
   it("the names step's notes (meanings fixed, skips held back) are logged as run events", async () => {

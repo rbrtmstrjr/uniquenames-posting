@@ -44,6 +44,7 @@ Design: `docs/superpowers/specs/2026-11-04-facebook-posting-design.md`; research
 
 ## Autopilot (2026-11-20)
 - Autopilot: Make 7 days makes, checks (Claude Opus) and schedules the next week of posts by itself (`docs/SETUP.md`, Autopilot).
+- Autopilot posts are mostly two-word names, single names on about 1 post in 4, and single as a fallback when two-word names run short.
 
 ## Front card and the 3 best names first (2026-11-21)
 - Every new post opens with a front card: a photo from its own photoshoot with the post's title stamped big by the PC
@@ -64,11 +65,10 @@ Design: `docs/superpowers/specs/2026-11-04-facebook-posting-design.md`; research
 - Press **Check names against the US list** on the Names page once after this update. Autopilot keeps using library
   names until you do. It shows how many available and pending names are not US names (pending names are checked too),
   and skips them only after you say so. It also brings back skipped "Not a US name" names that pass now (for example
-  top-100 names): "N names aren't US names. M skipped names can come back. Apply?". Skipped names show "Not a US name" and can be brought back (Use again); a name
-  you bring back is not skipped again.
+  top-100 names): "N names aren't US names. M skipped names can come back. Apply?".
+  Skipped names show "Not a US name" and can be brought back (Use again); a name you bring back is not skipped again.
 - Skipped names stay in the names PDF and the shop count: they only stop being used in posts.
-- Autopilot posts are mostly two-word names, single names on about 1 post in 4, and single as a fallback when two-word names run short.
-- Autopilot skips letters that are short of US names (girls' Q and U today) and goes on to the next letter or theme.
+- Autopilot skips letters that are short of US names (girls' Q, U and X today) and goes on to the next letter or theme.
 - Each single name on the Names page shows its US rank ("US #172", "US #5") or "Not on the US list".
 - Bulk undo, if ever needed: in the Supabase SQL Editor run
   `update names set status = 'available' where status = 'skip' and autopilot_note = 'Not a US name';`

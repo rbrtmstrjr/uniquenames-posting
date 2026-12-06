@@ -64,6 +64,15 @@ describe("Autopilot page", () => {
     expect(list[1].textContent).toContain(word(styleFor("2026-11-21", "afternoon")));
   });
 
+  it("a post that fell back to single names shows Single (its own style once it exists)", async () => {
+    const { styleFor } = await import("@/lib/autopilot/plan");
+    const two = ["2026-11-21", "2026-11-22", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"].find((d) => styleFor(d, "morning") === "two-word")!;
+    render(<AutopilotPanel run={run()} items={[item({ id: "a", day: two, post_id: "p1", state: "making" })]} stats={{}} postStyles={{ p1: "single" }} />);
+    const li = screen.getAllByRole("listitem").find((l) => /8:47 AM/.test(l.textContent ?? ""))!;
+    expect(li.textContent).toContain("Single");
+    expect(li.textContent).not.toContain("Two-word");
+  });
+
   it("the preview shows each day's styles", async () => {
     actions.previewAutopilotAction.mockResolvedValueOnce({ ok: true, preview: { range: "Sat, Nov 21", posts: 2, days: [{ day: "2026-11-21", dayLabel: "Sat, Nov 21", label: "Letter S", styles: ["two-word", "single"] }], problems: [] } } as never);
     await act(async () => { render(<AutopilotPanel run={null} items={[]} stats={{}} />); });

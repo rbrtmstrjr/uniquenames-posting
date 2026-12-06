@@ -29,7 +29,7 @@ const TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digi
 
 const styleText = (s: NameStyle) => (s === "single" ? "Single" : "Two-word");
 
-export function AutopilotPanel({ run, items, stats }: { run: AutopilotRunRow | null; items: AutopilotItemRow[]; stats: Record<string, CardStats> }) {
+export function AutopilotPanel({ run, items, stats, postStyles = {} }: { run: AutopilotRunRow | null; items: AutopilotItemRow[]; stats: Record<string, CardStats>; postStyles?: Record<string, NameStyle> }) {
   const router = useRouter();
   const active = !!run && ACTIVE.has(run.status);
   useEffect(() => {
@@ -37,7 +37,7 @@ export function AutopilotPanel({ run, items, stats }: { run: AutopilotRunRow | n
     const t = setInterval(() => router.refresh(), 10_000);
     return () => clearInterval(t);
   }, [active, router]);
-  return active ? <RunView run={run!} items={items} stats={stats} /> : <StartView last={run} items={items} />;
+  return active ? <RunView run={run!} items={items} stats={stats} postStyles={postStyles} /> : <StartView last={run} items={items} />;
 }
 
 function StartView({ last, items }: { last: AutopilotRunRow | null; items: AutopilotItemRow[] }) {
@@ -102,7 +102,7 @@ function LastRun({ run, items }: { run: AutopilotRunRow; items: AutopilotItemRow
   );
 }
 
-function RunView({ run, items, stats }: { run: AutopilotRunRow; items: AutopilotItemRow[]; stats: Record<string, CardStats> }) {
+function RunView({ run, items, stats, postStyles }: { run: AutopilotRunRow; items: AutopilotItemRow[]; stats: Record<string, CardStats>; postStyles: Record<string, NameStyle> }) {
   const router = useRouter();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState<"stop" | "resume" | null>(null);
@@ -144,7 +144,7 @@ function RunView({ run, items, stats }: { run: AutopilotRunRow; items: Autopilot
                       <li key={i.id} className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="w-20 shrink-0 tabular-nums text-muted">{TIME.format(new Date(i.scheduled_for))}</span>
                         <span className="font-semibold capitalize text-ink">{i.gender}</span>
-                        <span className="text-xs text-muted">{styleText(styleFor(i.day, i.slot))}</span>
+                        <span className="text-xs text-muted">{styleText((i.post_id && postStyles[i.post_id]) || styleFor(i.day, i.slot))}</span>
                         <Badge tone={STATE_TONE[i.state]}>{STATE_TEXT[i.state]}{progress(i.state, st)}</Badge>
                         {st && st.remade > 0 && <span className="text-xs text-muted">{st.remade} remade</span>}
                         {i.post_id && <Link href={`/posts/${i.post_id}`} className="text-xs font-semibold text-accent underline-offset-2 hover:underline">Open post</Link>}

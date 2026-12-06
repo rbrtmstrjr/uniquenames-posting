@@ -29,6 +29,29 @@ export function bestFirst<T extends { appeal: number }>(list: readonly T[]): T[]
   return [...top, ...list.filter((x) => !top.includes(x))];
 }
 
+/**
+ * Two-word names for one post never share a first or a second word (Stella Rose + Stella Mae, Ava Rose + Mia Rose): the
+ * best by appeal are kept first, a later clash is dropped. Names that don't clash fill the rest, in the given order.
+ */
+export function noRepeatedWords<T extends { name: string; appeal: number }>(list: readonly T[], max: number): T[] {
+  const first = new Set<string>();
+  const second = new Set<string>();
+  const out: T[] = [];
+  const keep = (x: T) => {
+    const [a, ...rest] = x.name.toLowerCase().split(/\s+/);
+    const b = rest.join(" ");
+    if (first.has(a) || (b && second.has(b))) return;
+    first.add(a);
+    if (b) second.add(b);
+    out.push(x);
+  };
+  // The top by appeal choose first, so a clash drops the later (lower) one.
+  const top = [...list].sort((x, y) => y.appeal - x.appeal).slice(0, TOP_BY_APPEAL);
+  for (const x of top) keep(x);
+  for (const x of list) if (!top.includes(x)) keep(x);
+  return out.slice(0, max);
+}
+
 type Simple = { name: string; meaning: string };
 export interface NamesDeps {
   repo: Pick<AutopilotRepo, "allNames" | "skipName" | "setMeaning" | "addNames">;
@@ -122,12 +145,14 @@ export async function pickNames(d: NamesDeps, item: Pick<AutopilotItemRow, "gend
     }
   }
 
-  if (good.length < MIN_GOOD_NAMES) {
+  // A random order of the good names (shuffle() returns a new array, `good` is not mutated); two-word names never repeat a word.
+  const pool = item.style === "two-word" ? noRepeatedWords(shuffle(good, d.rng), Infinity) : shuffle(good, d.rng);
+  if (pool.length < MIN_GOOD_NAMES) {
     // A failed suggestion round is a temporary outage, not the owner's problem: try again later.
     if (outOfTime) return { ...base, kind: "retry", error: "Ran out of time picking names; trying again." };
     if (lastError) return { ...base, kind: "retry", error: lastError };
-    return { ...base, kind: "hold", why: `Only ${good.length} good ${item.gender} names for ${label} (${MIN_GOOD_NAMES} needed). Add names, then make this post on Today.` };
+    return { ...base, kind: "hold", why: `Only ${pool.length} good ${item.gender} names for ${label} (${MIN_GOOD_NAMES} needed). Add names, then make this post on Today.` };
   }
-  // A random sample of the good names (shuffle() returns a new array, `good` is not mutated), its best 3 by appeal first.
-  return { ...base, kind: "ok", style: item.style, nameIds: bestFirst(shuffle(good, d.rng).slice(0, item.name_count)).map((g) => g.id) };
+  // Its best 3 by appeal first.
+  return { ...base, kind: "ok", style: item.style, nameIds: bestFirst(pool.slice(0, item.name_count)).map((g) => g.id) };
 }

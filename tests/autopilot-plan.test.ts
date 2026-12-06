@@ -134,6 +134,10 @@ describe("styleFor", () => {
     expect(single / 400).toBeLessThanOrEqual(0.3);
     expect(new Set(pairs.map((p) => styleFor(p.day, p.slot)))).toEqual(new Set(["single", "two-word"]));
   });
+  it("varies per post: over 365 days at least 100 days have two different slot styles", () => {
+    const mixed = Array.from({ length: 365 }, (_, k) => addDays("2026-12-01", k)).filter((d) => styleFor(d, "morning") !== styleFor(d, "afternoon")).length;
+    expect(mixed).toBeGreaterThanOrEqual(100);
+  });
   it("planRun items carry it", () => {
     const items = planRun({ firstDay: "2026-11-21", days: 7, last: null, themes: THEMES, minImages: 6, maxImages: 26, rng: seededRandom(3) });
     expect(items.every((i) => i.style === styleFor(i.day, i.slot))).toBe(true);

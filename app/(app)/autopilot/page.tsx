@@ -16,7 +16,7 @@ export default async function AutopilotPage() {
         </p>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <AutopilotPanel run={d.run} items={d.items} stats={d.stats} />
+          <AutopilotPanel run={d.run} items={d.items} stats={d.stats} postStyles={d.postStyles} />
           <NameThemesEditor text={d.nameThemes} />
         </div>
       )}

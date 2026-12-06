@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Gender, PostRow, SettingsRow } from "@/lib/db/types";
-import type { NameStyle } from "@/lib/db/types";
+import type { Gender, NameStyle, PostRow, SettingsRow } from "@/lib/db/types";
 import { dayLabel, firstDay, labelText, lastFacebook, planProblems, planRun, type Label, type PlannedItem } from "./plan";
 import { parseNameThemes } from "./name-themes";
 import { usLetterOk } from "@/lib/names/us-list";

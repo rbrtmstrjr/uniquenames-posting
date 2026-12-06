@@ -36,6 +36,8 @@ export const TOO_LATE_MS = 20 * 60_000;
 export const PLAN_TOO_LATE_MS = 45 * 60_000;
 export const CHECKS_AT_ONCE = 6;
 export const MAX_NAMING_ATTEMPTS = 3;
+/** The in-tick single-names fallback (suggestions + check) needs this much time left. */
+export const SINGLE_FALLBACK_NEEDS_MS = 130_000;
 /** Kept for callers; the event trim keeps every counted event and only the last MAX_RUN_EVENTS "run" events. */
 export const MAX_EVENTS = 300;
 export const MAX_RUN_EVENTS = 50;
@@ -382,10 +384,15 @@ class Tick {
       for (const text of out.notes ?? []) this.event("run", text);
       return out;
     };
-    const style = styleFor(next.day, next.slot);
-    let names = await pick(style);
-    // Too few two-word names: try single names (the post is then a single post) before holding it.
-    if (style === "two-word" && names.kind === "hold") names = await pick("single");
+    const planned = styleFor(next.day, next.slot);
+    // The last try goes straight to single names (the usual short outcome is a retry, which never reaches the fallback).
+    const lastTry = next.attempts >= MAX_NAMING_ATTEMPTS;
+    let names = await pick(planned === "two-word" && lastTry ? "single" : planned);
+    // Too few two-word names: try single names (the post is then a single post) before holding it, with time to spare.
+    if (planned === "two-word" && !lastTry && names.kind === "hold") {
+      if (this.left() >= SINGLE_FALLBACK_NEEDS_MS) names = await pick("single");
+      else { await this.setItem(next, { state: "planned", note: `Trying again: ${names.why}` }); return; }
+    }
     if (names.kind === "stop") throw new Pause(`${names.error} Fix it, then press Resume.`);
     if (names.kind === "hold") { await this.hold(next, names.why); return; }
     if (names.kind === "retry") {
@@ -394,6 +401,7 @@ class Tick {
       return;
     }
     if (await this.stopped()) return;
+    if (planned === "two-word" && names.style === "single") this.event("run", `${itemLabel(next)}: too few two-word names, made with single names.`);
     const created = await this.d.createPost({
       gender: next.gender, style: names.style, count: null, postDate: next.day, requestId: next.id, subjectAge: "random",
       ...(next.letter ? { letter: next.letter } : {}), nameIds: names.nameIds,

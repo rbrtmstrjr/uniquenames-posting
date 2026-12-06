@@ -27,6 +27,7 @@ export const NAMES_JUDGE_SYSTEM = [
   "meaning_wrong: true only when the meaning we have is wrong, not just worded differently; false otherwise.",
   "reason: why it is not good or does not fit, in a few plain words ('made up', 'hard to say', 'bad meaning', 'mostly a boy name', 'too close to Aria', 'not biblical'); empty when it passes.",
   "appeal: how much a parent would love to choose this name, from 1 to 10 (pretty, meaningful, easy to say, special); 1 for a name that is not good.",
+  "A two-word name is a first name plus a middle name: judge both words, and its meaning blends the meanings of both words.",
   "Judge every name in the list exactly once.",
 ].join("\n");
 

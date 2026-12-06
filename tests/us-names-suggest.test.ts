@@ -262,6 +262,9 @@ describe("prompts", () => {
     expect(NAMES_JUDGE_SYSTEM).toContain("a mom in the US, Canada, the UK or Australia");
     expect(NAMES_JUDGE_SYSTEM).toContain("an English-speaking family");
   });
+  it("the judge knows two-word names", () => {
+    expect(NAMES_JUDGE_SYSTEM).toContain("A two-word name is a first name plus a middle name: judge both words, and its meaning blends the meanings of both words.");
+  });
   it("common and modern: no prompt bans the top 100, all say Caribbean; the judge only turns down weird names", () => {
     for (const s of [NAMES_SYSTEM, LETTER_SYSTEM, INITIALS_SYSTEM]) {
       expect(s).not.toContain("top 100");

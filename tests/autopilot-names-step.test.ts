@@ -181,4 +181,19 @@ describe("pickNames", () => {
     expect(r.kind === "ok" && r.style).toBe("two-word");
     expect(r.kind === "ok" && r.nameIds.every((id) => !S.some((n) => id === `n-${n}`))).toBe(true);
   });
+
+  it("a two-word post never repeats a first or a middle word", async () => {
+    const tw = (n: string) => nm(n, { style: "two-word" });
+    const names = ["Stella Rose", "Stella Mae", "Sara Rose", "Sofia Jane", "Sia Lynn", "Sage Ann", "Sora Belle", "Sunny Day", "Selah Joy", "Skye Marie", "Sloane Grace"].map(tw);
+    const { d } = deps(names, judgeWith());
+    const r = await pickNames(d, { ...item, style: "two-word" as never, name_count: 10 }, null);
+    expect(r.kind).toBe("ok");
+    const picked = names.filter((n) => r.kind === "ok" && r.nameIds.includes(n.id)).map((n) => n.name);
+    expect(picked).toContain("Stella Rose");
+    expect(picked).toContain("Sofia Jane");
+    expect(picked).not.toContain("Stella Mae");
+    expect(picked).not.toContain("Sara Rose");
+    expect(new Set(picked.map((n) => n.split(" ")[0])).size).toBe(picked.length);
+    expect(new Set(picked.map((n) => n.split(" ")[1])).size).toBe(picked.length);
+  });
 });

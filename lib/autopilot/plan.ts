@@ -1,7 +1,7 @@
 // Autopilot's plan for one run (pure, spec 2026-11-20): which days, which letter or name theme each day, which gender
 // in the morning, the random times inside the windows and how many names each post gets.
 import type { Gender, NameStyle, PostRow } from "@/lib/db/types";
-import { hashSeed } from "@/lib/planner/random";
+import { hashSeed, seededRandom } from "@/lib/planner/random";
 import { AZ_LETTERS } from "@/lib/series/az";
 import { SCHEDULE_MAX_MS, manilaLabel } from "@/lib/facebook/schedule";
 import { nameThemeLabel } from "./name-themes";
@@ -82,7 +82,7 @@ export function lastFacebook(posts: FbPost[]): { at: string | null; label: Label
 
 /** A post's name style (owner, 2026-12-06): single names on 1 post in 4, two-word on the rest. Deterministic, no column. */
 export function styleFor(day: string, slot: "morning" | "afternoon"): NameStyle {
-  return hashSeed(`${day}|${slot}`) % 4 === 0 ? "single" : "two-word";
+  return seededRandom(hashSeed(`${day}|${slot}`))() < 0.25 ? "single" : "two-word";
 }
 
 export interface PlannedItem {
