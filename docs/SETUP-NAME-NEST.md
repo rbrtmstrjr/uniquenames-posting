@@ -15,7 +15,7 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    **Run**. It must say "Success. No rows returned".
 3. **SQL Editor** > **New query** again. Open `supabase/seed/name-nest.sql`, copy everything, paste, click **Run**
    ("Success"). It sets the Name Nest settings (handle @namenest, caption template, #namenest + 12 pool tags, the 8
-   closing-card lines, narrator Sulafat, fonts DM Serif Display + Nunito, the Name Nest card layout), adds 40 US
+   closing-card lines, fonts DM Serif Display + Nunito, the Name Nest card layout), adds 40 US
    photoshoot themes and 945 US names (SSA 2025 top 500 girls + top 500 boys, with meaning, origin, US rank and
    year). Both files are safe to run again.
 4. **Authentication > Sign In / Providers > Email**: keep Email on, turn **off** "Allow new users to sign up", **Save**.
@@ -53,12 +53,9 @@ Pro). Vercel Hobby is for non-commercial use; check whether the pages need Pro.
    meaning and "#38 in the US (2025) · Greek". Check them (the meanings and origins were written by AI and checked
    for form, not for truth), fix any with the pencil, then **Approve all**. 55 newer names (Paisley, Wrenley, Kayden…)
    had no clear accepted meaning and were left out; add them yourself if you want them.
-2. **Settings > Narrator & music > Set up voices** (Gemini records the reference clips once, ~$0.30), then **Make
-   samples**. Pick Sulafat or another warm voice.
-3. **Settings > Theme > Make all previews** (Crayon and Red Thread).
-4. **Today**: Boy or Girl, **Single** names, a child age, a theme > **Generate post**. The cards show the name in DM
+2. **Today**: Boy or Girl, **Single** names, a child age, a theme > **Generate post**. The cards show the name in DM
    Serif Display, the meaning in Nunito, a red "#38 in the US · Greek" chip and a red @namenest pill.
-5. Today shows the posting times: **9–10 pm, 12–2 am and 7–9 am PH time** (US daylight time); from **Nov 1, 2026**
+3. Today shows the posting times: **9–10 pm, 12–2 am and 7–9 am PH time** (US daylight time); from **Nov 1, 2026**
    post **one hour later** (10–11 pm, 1–3 am, 8–10 am).
 
 ## 5. Facebook page rules (from the US page launch plan)

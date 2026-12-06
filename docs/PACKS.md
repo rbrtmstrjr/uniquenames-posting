@@ -14,7 +14,7 @@ Packs today: `unique-names` (the default, @unique_names) and `name-nest` (Name N
 - `next.config.ts` inlines `NICHE` at build time, so browser code reads the same pack as the server. Set it in the
   Vercel project **before** building. Changing it needs a redeploy.
 - Server code calls `activePack()` from `@/packs`. Client components (`"use client"`) call `sharedPack()` / `brand()`
-  from `@/packs/shared`, never `@/packs`. That keeps the prompts and topic banks out of the browser bundle;
+  from `@/packs/shared`, never `@/packs`. That keeps the prompts out of the browser bundle;
   `tests/packs.test.ts` checks it, transitively.
 
 ## What a pack contains (`packs/types.ts`)
@@ -37,7 +37,7 @@ the common-names filter, the age range and the card layout rules.
 ## Settings and the database
 
 `supabase/schema.sql` keeps the Unique Names column defaults (caption template, handle, hashtags, closing-card
-messages, voice). The live project keeps its rows. A new project gets its pack's values from `settingsSeed(pack)`
+messages). The live project keeps its rows. A new project gets its pack's values from `settingsSeed(pack)`
 (`packs/seed.ts`) in a seed step. Until then, the app uses the pack's value wherever a setting is missing or empty:
 always-tags and the pool (null), closing-card messages (empty), and the watermark preview (empty handle).
 
@@ -46,7 +46,7 @@ The PC worker reads its own page settings (`worker/pages/<id>.env`); its pack id
 ## Adding a pack
 
 1. Copy `packs/unique-names/` to `packs/<id>/`. Rename the exports and rewrite every value for the new page. Keep the
-   shapes: shot texts stay unique within the pack, and every `topics` id stays unique.
+   shapes: shot texts stay unique within the pack.
 2. Register it: add the id to `PACK_IDS` in `packs/niche.ts`, the shared part in `packs/shared.ts`, and the full pack
    in `packs/index.ts`.
 3. Put its assets under `public/packs/<id>/` (icon, four login photos) and point `brand.assets` at them.

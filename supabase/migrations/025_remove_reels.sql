@@ -5,13 +5,17 @@
 -- (Reels, Theme, Narrator & music). Posts, cards, names, themes, Autopilot, Facebook and the shop keep all their data.
 -- Go-live order:
 --   1. push the app (it reads no reel table or column any more);
---   2. run this file;
---   3. restart the PC worker on 2.11.0;
---   4. in Supabase > Storage, empty and delete the 'reels' bucket. Supabase does not allow deleting stored files from
+--   2. STOP the PC worker (Task Scheduler > "Unique Names card worker" > End) BEFORE running this file, so the old
+--      worker's reel queries cannot clash with this file's locks;
+--   3. run this file;
+--   4. start the worker again (Run): it must be 2.11.0 (worker/worker.log says so);
+--   5. in Supabase > Storage, empty and delete the 'reels' bucket. Supabase does not allow deleting stored files from
 --      SQL, so this file leaves the bucket and its files alone.
 -- NEVER re-run 020_one_claim.sql or 022_autopilot.sql after this file. 020 stops with an error (the reel functions it
 -- checks for are gone); 022 silently brings back the old claim_next_job, which calls them, so every idle poll of the
 -- worker fails. If that happens, run this file again: it puts the right claim_next_job back.
+-- Do not re-run 005 to 014 after this file either: 005-008, 012 and 014 would quietly bring back reel tables or columns
+-- (harmless, but unwanted), and 009 fails and changes nothing.
 
 do $$ begin
   if to_regclass('public.autopilot_runs') is null or to_regprocedure('public.claim_next_card(boolean)') is null

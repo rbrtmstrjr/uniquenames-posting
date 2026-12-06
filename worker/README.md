@@ -20,7 +20,7 @@ Every request is a line in the project's logs (Free plan: 1 GB a month), so the 
   at once when ComfyUI opens or closes, and when the PC starts or stops working once the next look agrees (the moment
   between two jobs is never sent as idle). `HEARTBEAT_SECONDS` in `worker.env` is not used any more.
 - `python test_request_budget.py report` counts the requests of 2.7.2 and 2.8.0 with a fake Supabase: an idle day
-  178,561 → 7,201, a busy hour of non-stop cards 1,105 → 781.
+  63,360 → 7,200, a busy hour of non-stop cards 1,104 → 780.
 
 - Setup: copy `worker.env.example` to `worker.env`, fill in the Supabase URL and service-role key.
 - Run once by hand: `python main.py`. Autostart at login: `powershell -ExecutionPolicy Bypass -File install-autostart.ps1`.

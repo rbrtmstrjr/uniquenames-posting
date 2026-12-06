@@ -78,9 +78,9 @@ A normal post (same 9–13 cards, theme, child age, fonts, caption, closing card
 6. The old **A–Z series** (two posts, one name per letter) is no longer made from Today. Series posts you already made keep their **A–Z Part 1 / Part 2** label; `011_az_series.sql` can stay in the database.
 
 ## Use Claude instead of Gemini (optional)
-Captions, the name/theme/letter suggestions and Autopilot can be written by Anthropic Claude instead of Gemini. Pictures stay as they are, so `GEMINI_API_KEY` is still needed.
+Captions, the name/theme/letter suggestions and Autopilot can be written by Anthropic Claude instead of Gemini. With `AI_PROVIDER=claude` the app never calls Gemini. Keep `GEMINI_API_KEY` set only so you can switch back to Gemini.
 1. Create a key at https://platform.claude.com (Settings > API keys) and add prepaid credits (Billing).
-2. `.env.local` on your PC: add `ANTHROPIC_API_KEY=...` and `AI_PROVIDER=claude`. Captions and suggestions use Claude Haiku.
+2. `.env.local` on your PC: add `ANTHROPIC_API_KEY=...` and `AI_PROVIDER=claude`. Captions and suggestions use Claude Haiku, initials names use Claude Sonnet, and the Autopilot judge uses Claude Opus.
 3. Vercel > Settings > Environment Variables: add `ANTHROPIC_API_KEY` (tick **Sensitive**, Production and Preview), `AI_PROVIDER` = `claude`. Redeploy.
 
 `ANTHROPIC_API_KEY` is a server-only secret like the Gemini key: never name it `NEXT_PUBLIC_...`. To go back to Gemini, remove `AI_PROVIDER` (or set it to `gemini`) and redeploy. When the Claude balance is empty, the AI buttons say "Your Claude credits have run out".
@@ -119,7 +119,7 @@ Buyers can also pay by GCash / QR Ph on your own `/shop` page and download their
 ## Fewer log lines (existing install)
 The PC worker 2.8.0 sends far fewer requests to Supabase (the Free plan allows 1 GB of logs a month; the old worker used
 about 5 million requests a month just waiting). Any order is safe; this one is the smoothest:
-1. Supabase **SQL Editor**: paste and run `supabase/migrations/020_one_claim.sql` (safe to run again; it needs 007 first). Run it in every page's project (Unique Names and Name Nest).
+1. Supabase **SQL Editor**: paste and run `supabase/migrations/020_one_claim.sql` (safe to run again, but not after 025, see Reels removed; it needs 007 first). Run it in every page's project (Unique Names and Name Nest).
 2. Restart the worker: Task Scheduler, **End** then **Run** "Unique Names card worker". `worker/worker.log` says "jobs are claimed with one request per poll (020 found)" (without step 1 it says "one request per poll is off …" and keeps working the old way).
 3. Push to GitHub so Vercel redeploys the website (it now waits 3 minutes without a heartbeat before it says "PC offline", and checks the login without a request to Supabase Auth).
 
@@ -169,7 +169,7 @@ tries single names for that post before holding it.
 Spec: `docs/superpowers/specs/2026-11-20-autopilot-design.md`.
 
 1. Facebook posting must already work (the section above).
-2. Supabase **SQL Editor**: run `supabase/migrations/022_autopilot.sql` (safe to run again).
+2. Supabase **SQL Editor**: run `supabase/migrations/022_autopilot.sql` (safe to run again, but not after 025, see Reels removed).
 3. Make a secret: in PowerShell,
    `$b = New-Object byte[] 36; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)`.
    Copy it.
@@ -234,13 +234,14 @@ Reels are gone from the website and the worker. The worker is now 2.11.0 and mak
 Migration `025_remove_reels.sql` deletes the reel tables, the 8 reel settings, the reel job functions and the reel access rules for good. It cannot be undone. `claim_next_job` now hands out cards (and the Autopilot flag) only.
 Do these in order:
 1. Push to GitHub so Vercel redeploys the website.
-2. Optional: if you want a copy of the reel tables, export them first. After step 3 they are gone.
-3. Supabase **SQL Editor**: paste and run `supabase/migrations/025_remove_reels.sql`. Run `022` first if you have not (it is needed before 025).
-4. Restart the worker: Task Scheduler, **End** then **Run** "Unique Names card worker". `worker/worker.log` must say 2.11.0.
-5. Supabase **Storage**: empty the `reels` bucket, then delete it. SQL cannot delete stored files, so this step is by hand.
+2. Optional: if you want a copy of the reel tables, export them first. After step 4 they are gone.
+3. **Stop** the worker first: Task Scheduler, **End** "Unique Names card worker". This keeps the old worker's reel queries from clashing with 025.
+4. Supabase **SQL Editor**: paste and run `supabase/migrations/025_remove_reels.sql`. Run `022` first if you have not (it is needed before 025).
+5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.11.0.
+6. Supabase **Storage**: empty the `reels` bucket, then delete it. SQL cannot delete stored files, so this step is by hand.
 
 Cautions:
-- Never run `020` or `022` again after 025. If you run `022` by mistake, run `025` again and it repairs it.
+- Never run `020` or `022` again after 025. If you run `022` by mistake, run `025` again and it repairs it. Do not re-run `005` to `014` either (some would quietly bring back reel tables or columns, and `009` fails).
 - If the SQL Editor says "must be owner" when 025 drops the reel storage policies, 025 still finishes with a notice. The 3 leftover policies do nothing. You can delete them under Storage > Policies.
 - `AI_SCRIPT_MODEL` and `AI_SCRIPT_EFFORT` are not used any more (they were for reel scripts). You can delete them. Keep `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` and `AI_PROVIDER` (captions, names and Autopilot).
 - In a worker pages file (`worker/pages/*.env`), the `REELS_OUTPUT` and `PREVIEW_*` keys are not used any more. An old file that still has them loads fine.
