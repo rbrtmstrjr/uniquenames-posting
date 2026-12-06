@@ -2,8 +2,9 @@ import { notFound } from "next/navigation";
 import { getReel } from "@/lib/data/name-reels";
 import { ReelDetail } from "@/components/name-reels/reel-detail";
 
-// "Rewrite caption" waits on the AI for a caption; swapping a name waits on the names step (a few seconds to a minute).
-export const maxDuration = 120;
+// "Rewrite caption" waits on the AI for a caption; swapping a name waits on the names step, which may run up to
+// NAMES_DEADLINE_MS (240 s), so this matches /reels/new.
+export const maxDuration = 300;
 
 export default async function ReelPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
