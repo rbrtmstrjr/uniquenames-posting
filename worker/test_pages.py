@@ -8,12 +8,8 @@ import unittest
 from unittest import mock
 
 import jobs
-import music
 import pages
-import reels
 import render
-import themes
-import voice
 from supa import SupaError
 from test_jobs import FakeRenderer, FakeSupa, job
 
@@ -44,9 +40,7 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(p.label, "Unique Names")
         self.assertEqual((p.url, p.key), ("https://un.supabase.co", "k-un"))
         self.assertEqual(p.output_root, render.default_output_root())       # empty OUTPUT_ROOT = Pictures\Unique Names
-        self.assertIsNone(p.reels_dir)                                       # = <output_root>\Reels, as today
         self.assertEqual(p.cache_dir, os.path.join(self.here, "cache"))      # the existing cache + backup index
-        self.assertIsNone(p.preview_cast)
         self.assertEqual(p.source, "worker.env")
 
     def test_worker_env_output_root_is_kept(self):
@@ -57,14 +51,13 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(pages.discover_pages(self.here, {}), ([], []))
 
     def test_worker_env_plus_a_page_file(self):
-        self.pages_file("name-nest.env", NEST + "PAGE_LABEL=Name Nest\nOUTPUT_ROOT=C:\\x\\Name Nest\nREELS_OUTPUT=C:\\x\\NN Reels\n")
+        self.pages_file("name-nest.env", NEST + "PAGE_LABEL=Name Nest\nOUTPUT_ROOT=C:\\x\\Name Nest\n")
         found, problems = pages.discover_pages(self.here, dict(BASE))
         self.assertEqual(problems, [])
         self.assertEqual([p.id for p in found], ["unique-names", "name-nest"])   # worker.env first
         nn = found[1]
         self.assertEqual((nn.label, nn.url, nn.key), ("Name Nest", "https://nn.supabase.co", "k-nn"))
         self.assertEqual(nn.output_root, "C:\\x\\Name Nest")
-        self.assertEqual(nn.reels_dir, "C:\\x\\NN Reels")
         self.assertEqual(nn.cache_dir, os.path.join(self.here, "cache", "name-nest"))
         self.assertEqual(nn.source, os.path.join("pages", "name-nest.env"))
 
@@ -121,17 +114,25 @@ class DiscoveryTest(unittest.TestCase):
         found, problems = pages.discover_pages(self.here, dict(BASE))
         self.assertEqual(([p.id for p in found], problems), (["unique-names"], []))
 
-    def test_preview_cast_per_page(self):
-        self.pages_file("name-nest.env", NEST + "PREVIEW_MOMENT=a dad reading to his toddler\nPREVIEW_CAST=the dad: tall\n")
-        found, _ = pages.discover_pages(self.here, {})
-        self.assertEqual(found[0].preview_cast, {"moment": "a dad reading to his toddler", "cast": "the dad: tall"})
+    def test_a_page_file_from_before_2_11_still_loads(self):
+        # 2.11.0 dropped the video settings; a pages file that still has them loads as before (they are ignored)
+        self.pages_file("name-nest.env", NEST + "OUTPUT_ROOT=C:\\nn\nREELS_OUTPUT=C:\\nn-videos\n"
+                        "PREVIEW_MOMENT=a dad reading to his toddler\nPREVIEW_CAST=the dad: tall\n")
+        found, problems = pages.discover_pages(self.here, {})
+        self.assertEqual(([p.id for p in found], problems), (["name-nest"], []))
+        self.assertEqual(found[0].output_root, "C:\\nn")
 
     def test_shipped_example_parses(self):
         here = os.path.dirname(os.path.abspath(__file__))
-        cfg = render.load_env(os.path.join(here, "pages", "example.env.example"))
-        for k in ("PAGE_ID", "PAGE_LABEL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OUTPUT_ROOT", "REELS_OUTPUT"):
+        path = os.path.join(here, "pages", "example.env.example")
+        cfg = render.load_env(path)
+        for k in ("PAGE_ID", "PAGE_LABEL", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "OUTPUT_ROOT"):
             self.assertIn(k, cfg)
         self.assertTrue(pages.PAGE_ID.match(cfg["PAGE_ID"]))
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertNotIn("REELS_OUTPUT", text)                                # 2.11.0: no video settings
+        self.assertNotIn("PREVIEW_", text)
 
 
 class BuildRunnerTest(unittest.TestCase):
@@ -148,14 +149,13 @@ class BuildRunnerTest(unittest.TestCase):
         self.assertEqual(r.renderer.comfy, "http://127.0.0.1:8188")
         self.assertEqual(r.renderer.namespace, "unique-names")
         self.assertEqual(r.output_root, render.default_output_root())
-        self.assertEqual(r.reels.output_root, r.output_root)
         self.assertEqual(r.poll_seconds, 3.0)
         self.assertEqual(r.heartbeat_seconds, 60.0)                           # 2.8.0: once a minute + on changes
         r.log("hello")
         self.assertEqual(logs, ["hello"])                                     # no prefix with one page
 
     def test_page_runner_has_its_own_names_folders_and_prefix(self):
-        write(os.path.join(self.here, "pages", "name-nest.env"), NEST + "OUTPUT_ROOT=C:\\nn\nREELS_OUTPUT=C:\\nn-reels\n")
+        write(os.path.join(self.here, "pages", "name-nest.env"), NEST + "OUTPUT_ROOT=C:\\nn\n")
         found, _ = pages.discover_pages(self.here, dict(BASE))
         logs = []
         r = pages.build_runner(found[1], {"POLL_SECONDS": "5", "GENERATE_TIMEOUT_SECONDS": "200"}, logs.append, prefix=True)
@@ -163,11 +163,9 @@ class BuildRunnerTest(unittest.TestCase):
         self.assertEqual(r.renderer.namespace, "name-nest")
         self.assertEqual(r.renderer.timeout, 200)
         self.assertEqual((r.output_root, r.cache_dir), ("C:\\nn", os.path.join(self.here, "cache", "name-nest")))
-        self.assertEqual(r.reels.reels_dir, "C:\\nn-reels")
         self.assertEqual(r.poll_seconds, 5.0)
         r.log("claimed")
-        r.reels.log("reel voice 1/3")
-        self.assertEqual(logs, ["[name-nest] claimed", "[name-nest] reel voice 1/3"])
+        self.assertEqual(logs, ["[name-nest] claimed"])
 
 
 class ComfyNamesTest(unittest.TestCase):
@@ -176,13 +174,10 @@ class ComfyNamesTest(unittest.TestCase):
     def test_defaults_are_todays_names(self):
         self.assertEqual(render.comfy_client_id(None), "unique-names-worker")
         self.assertEqual(render.ComfyRenderer("http://c", 30).namespace, "unique-names")
-        self.assertEqual(voice.chatterbox_graph("Hi.", 1)["2"]["inputs"]["filename_prefix"], "unique-names/reel-voice")
-        self.assertEqual(music.ace_step_graph(5, 1)["10"]["inputs"]["filename_prefix"], "unique-names/reel-music")
 
     def test_page_names(self):
         self.assertEqual(render.comfy_client_id("name-nest"), "name-nest-worker")
-        self.assertEqual(voice.chatterbox_graph("Hi.", 1, ns="name-nest")["2"]["inputs"]["filename_prefix"], "name-nest/reel-voice")
-        self.assertEqual(music.ace_step_graph(5, 1, ns="name-nest")["10"]["inputs"]["filename_prefix"], "name-nest/reel-music")
+        self.assertEqual(render.ComfyRenderer("http://c", 30, namespace="name-nest").namespace, "name-nest")
 
     def test_image_job_uses_the_page_prefix_and_client(self):
         r = render.ComfyRenderer("http://c", 30, namespace="name-nest")
@@ -198,77 +193,6 @@ class ComfyNamesTest(unittest.TestCase):
         self.assertEqual(sent[0]["client_id"], "name-nest-worker")
         self.assertEqual(sent[0]["prompt"]["10"]["inputs"]["filename_prefix"], "name-nest/raw")
 
-    def test_voice_and_music_jobs_use_the_page_client(self):
-        sent = []
-
-        def fake_http(url, body=None, timeout=30):
-            sent.append(body)
-            raise RuntimeError("stop here")
-        with mock.patch.object(voice, "http_json", fake_http), mock.patch.object(voice, "ensure_node"):
-            with self.assertRaises(render.JobError):
-                voice.synthesize("http://c", "Hi.", 1, None, 5, ns="name-nest")
-        with mock.patch.object(music, "http_json", fake_http):
-            with self.assertRaises(render.JobError):
-                music.make_bed("http://c", 5, 1, 5, ns="name-nest")
-        self.assertEqual([b["client_id"] for b in sent], ["name-nest-worker", "name-nest-worker"])
-        self.assertEqual(sent[0]["prompt"]["2"]["inputs"]["filename_prefix"], "name-nest/reel-voice")
-        self.assertEqual(sent[1]["prompt"]["10"]["inputs"]["filename_prefix"], "name-nest/reel-music")
-
-    def test_reel_voice_lines_carry_the_page_namespace(self):
-        seen = []
-
-        def synth(url, text, seed, ref, timeout, keep_loaded=False, ns=None):
-            seen.append(ns)
-            return b""
-        with mock.patch.object(voice, "synthesize", synth), mock.patch.object(voice, "has_speech", return_value=True), \
-                mock.patch.object(voice, "wav_pcm", return_value=b""), mock.patch.object(voice, "join_lines", return_value=b"w"):
-            voice.narrate_lines("http://c", ["One.", "Two."], 1, None, 30, ns="name-nest")
-        self.assertEqual(seen, ["name-nest", "name-nest"])
-
-    def test_voice_clip_upload_goes_to_the_page_subfolder(self):
-        bodies = []
-
-        class Resp:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-            def read(self):
-                return b'{"name": "voices-x-ref-v1.wav", "subfolder": "name-nest"}'
-
-        def fake_open(req, timeout=60):
-            bodies.append(req.data)
-            return Resp()
-        with mock.patch.object(voice.urllib.request, "urlopen", fake_open):
-            name = voice.upload_input("http://c", "voices-x-ref-v1.wav", b"RIFF", ns="name-nest")
-        self.assertEqual(name, "name-nest/voices-x-ref-v1.wav")
-        self.assertIn(b'name="subfolder"\r\n\r\nname-nest\r\n', bodies[0])
-
-
-class PreviewCastTest(unittest.TestCase):
-    def test_default_cast_is_todays(self):
-        knitted = themes.preview_prompt({"id": "knitted", "style": "S."})
-        self.assertIn(themes.MOMENT, knitted)
-        self.assertIn(themes.DOLL_CAST, knitted)
-        self.assertEqual(themes.preview_prompt({"id": "x", "style": "S."}, None), themes.preview_prompt({"id": "x", "style": "S."}))
-
-    def test_page_cast_replaces_the_moment_and_cast(self):
-        cast = {"moment": "a dad reading to his toddler", "cast": "the dad: tall", "doll_cast": "the dad doll: yarn"}
-        p = themes.preview_prompt({"id": "watercolor", "style": "S."}, cast)
-        self.assertIn("a dad reading to his toddler", p)
-        self.assertIn("the dad: tall", p)
-        self.assertNotIn(themes.MOMENT, p)
-        self.assertIn("the dad doll: yarn", themes.preview_prompt({"id": "knitted", "style": "S."}, cast))
-        partial = themes.preview_prompt({"id": "x", "style": "S."}, {"moment": "a nap"})
-        self.assertIn(themes.CAST, partial)                                   # unset parts keep today's text
-        self.assertEqual(themes.preview_prompt({"preview_prompt": "Saved."}, cast), "Saved.")
-
-    def test_reel_runner_passes_the_page_cast(self):
-        rr = reels.ReelRunner(None, None, preview_cast={"moment": "a nap"})
-        self.assertEqual(rr.preview_cast, {"moment": "a nap"})
-
 
 class FakeRunner:
     """Stands in for jobs.Runner in the round-robin: work = how many jobs it has; boom = tick raises."""
@@ -280,7 +204,6 @@ class FakeRunner:
         self.log = self.logs.append
         self.stop_event = threading.Event()
         self.beats = 0
-        self.sweeps = 0
 
     def tick(self):
         self.ticks += 1
@@ -291,9 +214,6 @@ class FakeRunner:
         self.work -= 1
         self.order.append(self.name)
         return True
-
-    def sweep_old_previews(self):
-        self.sweeps += 1
 
     def heartbeat_once(self):
         self.beats += 1
@@ -345,8 +265,7 @@ class RoundRobinTest(unittest.TestCase):
         self.assertEqual((a.ticks, b.ticks), (1, 1))
 
     def test_one_job_per_turn(self):
-        # a whole job (a reel's voice step: every line with Chatterbox kept loaded) runs inside one tick;
-        # the next page only gets ComfyUI once that tick has returned
+        # a whole job (one card) runs inside one tick; the next page only gets ComfyUI once that tick has returned
         m, (a, b) = self.make(("a", {"work": 1}), ("b", {"work": 1}))
         m.tick()
         self.assertEqual((a.ticks, b.ticks), (1, 0))
@@ -385,12 +304,6 @@ class RoundRobinTest(unittest.TestCase):
         self.assertTrue(m.tick())
         self.assertEqual(m.slots[0].backoff, 3)
         self.assertEqual(m.slots[0].off_until, 0.0)
-
-    def test_previews_sweep_per_page_but_not_while_backing_off(self):
-        m, (a, b) = self.make(("a", {"boom": SupaError("down")}), ("b", {"work": 5}))
-        m.tick()
-        m.tick()
-        self.assertEqual((a.sweeps, b.sweeps), (1, 2))
 
     # 2.8.0: each page has its own idle poll (every 3 s for a minute after its last job, then every 15 s)
     def test_an_idle_page_is_asked_every_3_s_for_a_minute_then_every_15_s(self):
@@ -559,23 +472,6 @@ class BusyElsewhereTest(unittest.TestCase):
         rn.heartbeat_once()
         self.assertIsNone(self.message(sn))
 
-    def test_reel_steps_count_as_busy(self):
-        seen = []
-        su, ru = self.runner("un")
-        sn, rn = self.runner("nn")
-        pages.MultiRunner([("unique-names", ru), ("name-nest", rn)], poll_seconds=3, log=lambda m: None)
-
-        class Reels:
-            def run_step(self_, step):
-                seen.append(ru.busy)
-
-        ru.reels = Reels()
-        su.rpc = lambda fn, args=None: ({"kind": "reel_step", "job": {"step": "voice", "reel": {"id": "r1", "title": "t"}}}
-                                        if fn == "claim_next_job" else None)
-        self.assertTrue(ru.tick())
-        self.assertEqual(seen, [True])
-        self.assertFalse(ru.busy)
-
     def test_a_comfyui_problem_wins_over_busy(self):
         su, ru = self.runner("un")
         sn, rn = self.runner("nn", FakeRenderer(ok=False))
@@ -593,18 +489,7 @@ class BusyElsewhereTest(unittest.TestCase):
         self.assertIsNone(ru.busy_elsewhere)
 
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.10.0")
-
-
-class ReelsFolderTest(unittest.TestCase):
-    def test_reels_dir_default_and_override(self):
-        self.assertIsNone(reels.ReelRunner(None, None, output_root="C:\\o").reels_dir)
-        self.assertEqual(reels.ReelRunner(None, None, output_root="C:\\o", reels_dir="D:\\r").reels_dir, "D:\\r")
-        import reel_render
-        self.assertEqual(reel_render.reels_folder(reels.ReelRunner(None, None, output_root="C:\\o")), os.path.join("C:\\o", "Reels"))
-        self.assertEqual(reel_render.reels_folder(reels.ReelRunner(None, None, output_root="C:\\o", reels_dir="D:\\r")), "D:\\r")
-        self.assertEqual(reel_render.reels_folder(reels.ReelRunner(None, None)),
-                         os.path.join(render.default_output_root(), "Reels"))
+        self.assertEqual(jobs.VERSION, "2.11.0")
 
 
 if __name__ == "__main__":

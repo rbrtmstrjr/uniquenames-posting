@@ -7,7 +7,8 @@
 # 2.9.0: Autopilot (022): claim_next_job's answer says when a run is active; autopilot.py knocks on the website.
 # 2.10.0: the front card (023): kind 'cover' is stamped with the post's title at its stored place (cards.title_pos);
 # its PC copy is 00-front.jpg, first in the post's folder.
-import contextlib
+# 2.11.0: Reels removed (025): every runner claims through claim_next_job (cards, and the Autopilot flag that keeps the
+# pinger knocking); a database without 020 still gets the old card calls. Any other kind of job is logged and skipped.
 import datetime
 import io
 import json
@@ -24,7 +25,7 @@ import photo_look
 from render import JobError, card_layout, detail_line, slugify, text_style
 from supa import SupaError
 
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 BUCKET = "cards"
 COMFY_CLOSED = "ComfyUI is closed. Open ComfyUI Desktop on your PC, then press Retry."
 NO_NET_SAVE = "Couldn't reach the internet to save this card. Press Retry."
@@ -39,7 +40,6 @@ BUSY_ELSEWHERE = "PC busy with your other page"
 CTA_FILENAME = "99-follow.jpg"  # the closing card's PC backup name (migration 010)
 COVER_FILENAME = "00-front.jpg"  # the front card's PC backup name (migration 023)
 
-REELS_RECHECK_SECONDS = 600
 ONE_CLAIM_RECHECK_SECONDS = 600  # claim_next_job missing (020 not run): the old calls, checked again after this
 REQUEUE_SECONDS = 60.0           # the stuck-claim requeue runs on one poll a minute, not on every poll
 IDLE_AFTER_SECONDS = 60.0        # no job for this long: poll every IDLE_POLL_SECONDS instead of POLL_SECONDS
@@ -47,8 +47,6 @@ IDLE_POLL_SECONDS = 15.0         # (a new job then starts within ~15 s; back to 
 HEARTBEAT_SECONDS = 60.0         # worker_status at least once a minute (the website: "PC offline" after 3 minutes) ...
 HEARTBEAT_CHECK_SECONDS = 5.0    # ... and within 5 s of a change it shows; the look itself is local (no request)
 HEARTBEAT_RETRY_SECONDS = 15.0   # after a failed heartbeat
-PREVIEW_DAYS = 14               # reel previews leave storage after this; the full video stays on the PC
-PREVIEW_SWEEP_SECONDS = 86400   # once a day
 
 
 def is_missing_function(e):
@@ -60,17 +58,6 @@ def idle_poll_seconds(idle_for, poll_seconds):
     """The wait after a poll that found nothing: poll_seconds while a job ran in the last IDLE_AFTER_SECONDS (or the
     worker just started), then IDLE_POLL_SECONDS (never faster than poll_seconds)."""
     return poll_seconds if idle_for < IDLE_AFTER_SECONDS else max(poll_seconds, IDLE_POLL_SECONDS)
-
-
-def _age_days(stamp, now):
-    """Days since an ISO timestamp from Supabase Storage; 0 when it is missing or unreadable (kept)."""
-    try:
-        t = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
-    except ValueError:
-        return 0.0
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=datetime.timezone.utc)
-    return (now - t.timestamp()) / 86400.0
 
 
 class PhotoMissing(Exception):
@@ -127,25 +114,6 @@ def sweep_parts(root, hours=1, now=None):
                 pass
 
 
-def prune_render_temps(tmp_dir=None, hours=24, now=None):
-    """Leftover reel render folders (%TEMP%/reel-render-*, from a crash or a power cut) older than `hours`."""
-    import shutil
-    import tempfile
-    tmp_dir = tmp_dir or tempfile.gettempdir()
-    now = now or time.time()
-    try:
-        names = os.listdir(tmp_dir)
-    except OSError:
-        return
-    for n in names:
-        d = os.path.join(tmp_dir, n)
-        try:
-            if n.startswith("reel-render-") and os.path.isdir(d) and now - os.path.getmtime(d) > hours * 3600:
-                shutil.rmtree(d, ignore_errors=True)
-        except OSError:
-            pass
-
-
 FONT_KEYS = ("title_font", "meaning_font", "mark_font")
 
 
@@ -163,7 +131,7 @@ def with_post_fonts(settings, fonts):
 
 class Runner:
     def __init__(self, supa, renderer, output_root, cache_dir, poll_seconds=3.0, heartbeat_seconds=HEARTBEAT_SECONDS,
-                 log=print, reels=None, look=None, autopilot=None):
+                 log=print, look=None, autopilot=None):
         self.supa = supa
         self.renderer = renderer
         self.output_root = output_root
@@ -174,17 +142,9 @@ class Runner:
         self.log = log
         self.current = None
         self.stop_event = threading.Event()
-        self.reels = reels             # reels.ReelRunner, or None (cards only)
         self.look = look               # (vibrance, texture) for new card photos (photo_look, 2.7.2); None/0,0 = off
         self.autopilot = autopilot        # autopilot.AutopilotPinger, or None (Autopilot off for this page)
-        self.reels_off_until = 0.0     # the reel functions are missing (migration 005 not run): re-check later
-        self.reels_missing_logged = False
-        self.music_off_until = 0.0     # the 006 functions are missing: claim without music, no voice samples
-        self.music_state = None        # None = not known yet, True = 006 there, False = 006 missing
-        self.themes_off_until = 0.0    # claim_next_theme_preview is missing (007 not run): re-check later
-        self.themes_state = None       # None = not known yet, True = 007 there, False = 007 missing
-        self.next_preview_sweep = 0.0
-        self.busy = False              # a job of this page is running (a card, a reel step, a sample, a preview)
+        self.busy = False              # a card of this page is being made
         self.busy_elsewhere = None     # set by pages.MultiRunner: () -> True while another page's job runs
         self.one_claim_off_until = 0.0 # claim_next_job is missing (020 not run): the old calls until then
         self.one_claim_state = None    # None = not known yet, True = 020 there, False = 020 missing
@@ -194,14 +154,6 @@ class Runner:
         self._beat_look = None         # what the last look saw
         self._beat_next = 0.0          # the next keep-alive heartbeat
         self._beat_retry_at = 0.0      # after a failed heartbeat
-
-    @contextlib.contextmanager
-    def _working(self):
-        self.busy = True
-        try:
-            yield
-        finally:
-            self.busy = False
 
     # ------------------------------------------------------------ heartbeat
     def _status(self):
@@ -257,7 +209,7 @@ class Runner:
 
     # ------------------------------------------------------------ one job
     def tick(self):
-        """Claim and run one job (a card, a reel step, a voice sample or a theme preview). True if a job ran."""
+        """Claim and run one job (a card: generate or restamp). True if a job ran."""
         ran = self._tick()
         if ran:
             self.last_job_at = time.time()
@@ -273,8 +225,10 @@ class Runner:
         # do restamps, which only need Pillow.
         comfy_ok = bool(self.renderer.health()["ok"])
         requeue = time.time() >= self.next_requeue
-        if self.reels and time.time() >= self.one_claim_off_until:
-            # 020: the whole poll in one request, in the same order as the calls below
+        if time.time() >= self.one_claim_off_until:
+            # 020: the whole poll in one request, in the same order as the calls below. Its answer also says whether an
+            # Autopilot run is active (022), so every runner asks this way (before 2.11.0, only one that also made Reels
+            # did). p_music means nothing since 025 but stays: PostgREST finds the function by its argument names.
             try:
                 got = self.supa.rpc("claim_next_job", {"p_comfy_ok": comfy_ok, "p_music": True, "p_requeue": requeue})
             except SupaError as e:
@@ -288,19 +242,17 @@ class Runner:
                 if requeue:
                     self.next_requeue = time.time() + REQUEUE_SECONDS
                 return self._run_claimed(got)
-        # The old way, one function at a time (a database without 020, or a cards-only runner).
+        # The old way, one function at a time (a database without 020).
         if requeue:
             self.supa.rpc("requeue_stuck_cards")
             self.next_requeue = time.time() + REQUEUE_SECONDS
         job = self.supa.rpc("claim_next_card", None if comfy_ok else {"p_restamp_only": True})
         if not job:
-            # Cards always go first: a reel step only when there is no card to make.
-            # With ComfyUI closed, only the steps that don't need it (timing, render) are handed out.
-            return self._reel_tick(comfy_ok, requeue) if self.reels else False
+            return False
         return self._card(job)
 
     def _run_claimed(self, got):
-        """Run what claim_next_job handed out: {kind, job} (job = what the one-kind claim function answers) or null."""
+        """Run what claim_next_job handed out: {kind, job} (job = what claim_next_card answers) or null."""
         if not got:
             return False
         kind, job = got.get("kind"), got.get("job")
@@ -308,12 +260,6 @@ class Runner:
             return False
         if kind == "card":
             return self._card(job)
-        if kind == "reel_step":
-            return self._reel_step(job)
-        if kind == "voice_sample":
-            return self._sample(job)
-        if kind == "theme_preview":
-            return self._preview(job)
         self.log("unknown job kind from claim_next_job: %r (skipped; update the worker)" % (kind,))
         return False
 
@@ -358,113 +304,6 @@ class Runner:
         finally:
             self.current = None
             self.busy = False
-        return True
-
-    def _reel_tick(self, comfy_ok, requeue=True):
-        if time.time() < self.reels_off_until:
-            return False
-        try:
-            if requeue:
-                self.supa.rpc("requeue_stuck_reels")
-            step = self._claim_reel_step(comfy_ok)
-        except SupaError as e:
-            if not is_missing_function(e):
-                raise
-            if not self.reels_missing_logged:
-                self.log("reels are off until supabase/migrations/005_reels.sql is run (%s)" % str(e)[:120])
-                self.reels_missing_logged = True
-            self.reels_off_until = time.time() + REELS_RECHECK_SECONDS
-            return False
-        if not step:
-            # Voice samples, then theme previews, only when no reel step can run and only with ComfyUI up
-            # (Chatterbox / Z-Image).
-            if not comfy_ok:
-                return False
-            return self._sample_tick() or self._preview_tick()
-        return self._reel_step(step)
-
-    def _reel_step(self, step):
-        reel = step.get("reel") or {}
-        scene = step.get("scene") or {}
-        self.log("reel %s: %s%s (%s)" % (step.get("step"), reel.get("title"),
-                                         " image %s" % scene.get("position") if scene else "", reel.get("id")))
-        with self._working():
-            self.reels.run_step(step)
-        return True
-
-    def _claim_reel_step(self, comfy_ok):
-        """claim_next_reel_step with the music step (006: p_music). A database without 006 has only 005's
-        one-argument function (PostgREST answers PGRST202): then ask without music, re-checked every
-        REELS_RECHECK_SECONDS. Each switch (off, and back on once 006 is run) is logged once."""
-        if time.time() >= self.music_off_until:
-            try:
-                step = self.supa.rpc("claim_next_reel_step", {"p_no_comfy": not comfy_ok, "p_music": True})
-            except SupaError as e:
-                if "PGRST202" not in str(e):
-                    raise
-                self._music_off()
-            else:
-                self._music_on()
-                return step
-        return self.supa.rpc("claim_next_reel_step", {"p_no_comfy": not comfy_ok})
-
-    def _music_off(self):
-        self.music_off_until = time.time() + REELS_RECHECK_SECONDS
-        if self.music_state is not False:
-            self.log("reel music and voices are off until supabase/migrations/006_reel_voices.sql is run")
-        self.music_state = False
-
-    def _music_on(self):
-        if self.music_state is False:
-            self.log("reel music and voices are on (006 found)")
-        self.music_state = True
-
-    def _sample_tick(self):
-        if time.time() < self.music_off_until or not hasattr(self.reels, "run_sample"):
-            return False
-        try:
-            job = self.supa.rpc("claim_next_voice_sample")
-        except SupaError as e:
-            if "PGRST202" not in str(e):
-                raise
-            self._music_off()
-            return False
-        return self._sample(job)
-
-    def _sample(self, job):
-        if not isinstance(job, dict) or not job.get("voice"):
-            return False
-        self.log("voice sample: %s" % (job["voice"].get("id")))
-        with self._working():
-            self.reels.run_sample(job)
-        return True
-
-    def _preview_tick(self):
-        """One theme preview (007). A database without 007 has no claim_next_theme_preview: previews are off,
-        logged once, re-checked every REELS_RECHECK_SECONDS (also off while 006 is missing: 007 needs it)."""
-        if time.time() < max(self.themes_off_until, self.music_off_until) or not hasattr(self.reels, "run_theme_preview"):
-            return False
-        try:
-            job = self.supa.rpc("claim_next_theme_preview")
-        except SupaError as e:
-            if not is_missing_function(e):
-                raise
-            self.themes_off_until = time.time() + REELS_RECHECK_SECONDS
-            if self.themes_state is not False:
-                self.log("theme previews are off until supabase/migrations/007_reel_themes.sql is run")
-            self.themes_state = False
-            return False
-        if self.themes_state is False:
-            self.log("theme previews are on (007 found)")
-        self.themes_state = True
-        return self._preview(job)
-
-    def _preview(self, job):
-        if not isinstance(job, dict) or not job.get("theme"):
-            return False
-        self.log("theme preview: %s" % job["theme"].get("id"))
-        with self._working():
-            self.reels.run_theme_preview(job)
         return True
 
     def _settings(self):
@@ -700,46 +539,12 @@ class Runner:
         except OSError as e:
             self.log("backup copy failed: %s" % e)
 
-    # ------------------------------------------------------------ reel previews
-    def sweep_old_previews(self, now=None):
-        """Once a day, best effort: delete reel previews older than PREVIEW_DAYS from the reels bucket and
-        clear preview_path on their reels (the site then says the preview expired). Returns files removed."""
-        now = now or time.time()
-        if not self.reels or now < self.next_preview_sweep:
-            return 0
-        self.next_preview_sweep = now + PREVIEW_SWEEP_SECONDS
-        removed = 0
-        try:
-            folders, offset = [], 0
-            while True:
-                page = self.supa.list("reels", "", 1000, offset) or []
-                folders += [f["name"] for f in page if not f.get("id") and f.get("name")]
-                if len(page) < 1000:
-                    break
-                offset += 1000
-            for folder in folders:
-                old = ["%s/%s" % (folder, f["name"]) for f in self.supa.list("reels", folder) or []
-                       if f.get("id") and re.match(r"preview-v\d+\.mp4$", f.get("name") or "")
-                       and _age_days(f.get("created_at"), now) > PREVIEW_DAYS]
-                if not old:
-                    continue
-                self.supa.remove("reels", old)
-                removed += len(old)
-                for path in old:
-                    self.supa.update("reels", "preview_path=eq.%s" % urllib.parse.quote(path, safe=""), {"preview_path": None})
-            if removed:
-                self.log("removed %d reel preview(s) older than %d days" % (removed, PREVIEW_DAYS))
-        except Exception as e:
-            self.log("reel preview clean-up skipped: %s" % str(e)[:200])
-        return removed
-
     # ------------------------------------------------------------ forever
     def run_forever(self):
         threading.Thread(target=self._heartbeat_loop, daemon=True).start()
         self.start_autopilot()
         backoff = self.poll_seconds
         while not self.stop_event.is_set():
-            self.sweep_old_previews()
             try:
                 ran = self.tick()
                 backoff = self.poll_seconds

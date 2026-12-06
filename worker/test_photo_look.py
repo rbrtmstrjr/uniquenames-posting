@@ -12,7 +12,6 @@ from PIL import Image
 import jobs
 import pages
 import photo_look
-import reels
 from test_jobs import FakeRenderer, FakeSupa, job
 
 N = 544  # half the real 1088 px, so the texture sigmas scale down too
@@ -153,7 +152,7 @@ class SettingsTest(unittest.TestCase):
 
 
 class HookTest(unittest.TestCase):
-    """The look is applied once to a new card photo, before it is saved and stamped; never on restamps or reels."""
+    """The look is applied once to a new card photo, before it is saved and stamped; never on restamps."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -208,14 +207,6 @@ class HookTest(unittest.TestCase):
         run_ = jobs.Runner(self.supa, self.r, os.path.join(self.root, "out"), os.path.join(self.root, "cache"), log=lambda m: None)
         self.supa.jobs.append(job())
         run_.tick()
-        self.assertEqual(self.spy.call_count, 0)
-
-    def test_reel_scene_images_and_reel_theme_previews_never_get_it(self):
-        from test_reels import FakeRenderer as ReelRenderer, FakeSupa as ReelSupa, make_reel, make_scene
-        rr = reels.ReelRunner(ReelSupa(), ReelRenderer(), log=lambda m: None, sleep=lambda s: None)
-        rr.run_step({"step": "image", "reel": make_reel(status="imaging", words=[]), "scene": make_scene(1)})
-        rr.run_theme_preview({"theme": {"id": "watercolor", "version": 1, "style": "Soft watercolor."}})
-        self.assertEqual(len(rr.renderer.calls), 2)                              # both pictures were made
         self.assertEqual(self.spy.call_count, 0)
 
 

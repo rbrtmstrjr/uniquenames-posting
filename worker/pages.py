@@ -7,12 +7,10 @@
 # from worker.env only: there is one ComfyUI. (HEARTBEAT_SECONDS is not read any more, 2.8.0: see jobs.HEARTBEAT_SECONDS.)
 #
 # Scheduling: MultiRunner takes turns round-robin. Each turn asks the pages in order, starting after the page that ran
-# last, and runs ONE job (Runner.tick: a card, or one whole reel step such as a reel's voice with Chatterbox kept
-# loaded across its lines) from the first page that has one, so one page's jobs are never interleaved with another's
-# and a busy page can't starve a quiet one. Within a page the order is unchanged (cards and restamps before reels,
-# reel steps before voice samples and theme previews). A page whose project can't be reached is skipped and tried
-# again after a wait that doubles from POLL_SECONDS up to MAX_BACKOFF; the other pages go on. Every page has its own
-# heartbeat thread (worker_status in its own project) and its own log prefix ("[name-nest] ...").
+# last, and runs ONE job (Runner.tick: one card) from the first page that has one, so one page's jobs are never
+# interleaved with another's and a busy page can't starve a quiet one. A page whose project can't be reached is
+# skipped and tried again after a wait that doubles from POLL_SECONDS up to MAX_BACKOFF; the other pages go on. Every
+# page has its own heartbeat thread (worker_status in its own project) and its own log prefix ("[name-nest] ...").
 # 2.7.1: while one page's job runs, every other page's heartbeat sets worker_status.message to jobs.BUSY_ELSEWHERE,
 # which the website shows as "PC busy with your other page" instead of "PC ready" (one page alone never sets it).
 # 2.7.2: the card photo look (photo_look.py): PHOTO_VIBRANCE / PHOTO_TEXTURE from the page's own file, else worker.env.
@@ -27,7 +25,6 @@ import time
 import autopilot
 import photo_look
 from jobs import HEARTBEAT_SECONDS, Runner, idle_poll_seconds
-from reels import ReelRunner
 from render import ComfyRenderer, default_output_root, load_env
 from supa import Supa
 
@@ -39,15 +36,13 @@ REQUIRED = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 
 
 class Page:
-    def __init__(self, id, label, url, key, output_root, reels_dir, cache_dir, preview_cast, source, look_cfg=None, autopilot_cfg=None):
+    def __init__(self, id, label, url, key, output_root, cache_dir, source, look_cfg=None, autopilot_cfg=None):
         self.id = id                      # also the ComfyUI namespace: <id>/raw..., client id <id>-worker
         self.label = label
         self.url = url
         self.key = key
         self.output_root = output_root    # the PC backup folder for cards
-        self.reels_dir = reels_dir        # full reel videos (None = <output_root>\Reels)
         self.cache_dir = cache_dir
-        self.preview_cast = preview_cast  # theme-preview moment / cast (None = today's)
         self.source = source              # "worker.env" or "pages\<file>.env"
         self.look_cfg = look_cfg or {}    # this page's own PHOTO_VIBRANCE / PHOTO_TEXTURE (2.7.2; unset = worker.env's)
         self.autopilot_cfg = autopilot_cfg or {}  # AUTOPILOT_URL / AUTOPILOT_SECRET (2.9.0; unset = Autopilot off)
@@ -67,13 +62,10 @@ def _same_project(a, b):
 
 def _page(cfg, page_id, here, source):
     label = (cfg.get("PAGE_LABEL") or "").strip() or default_label(page_id)
-    cast = {k: cfg[env].strip() for k, env in (("moment", "PREVIEW_MOMENT"), ("cast", "PREVIEW_CAST"),
-                                               ("doll_cast", "PREVIEW_DOLL_CAST")) if (cfg.get(env) or "").strip()}
     # Unique Names keeps worker/cache (its backup index lives there); another page gets worker/cache/<id>.
     cache = os.path.join(here, "cache") if page_id == DEFAULT_PAGE else os.path.join(here, "cache", page_id)
     return Page(page_id, label, cfg["SUPABASE_URL"].strip(), cfg["SUPABASE_SERVICE_ROLE_KEY"].strip(),
-                (cfg.get("OUTPUT_ROOT") or "").strip() or default_output_root(label),
-                (cfg.get("REELS_OUTPUT") or "").strip() or None, cache, cast or None, source,
+                (cfg.get("OUTPUT_ROOT") or "").strip() or default_output_root(label), cache, source,
                 {k: cfg[k] for k in photo_look.KEYS if (cfg.get(k) or "").strip()},
                 autopilot_cfg={k: cfg[k] for k in ("AUTOPILOT_URL", "AUTOPILOT_SECRET") if (cfg.get(k) or "").strip()})
 
@@ -121,18 +113,16 @@ def page_log(log, page_id):
 
 
 def build_runner(page, base_cfg, log, prefix=False):
-    """A jobs.Runner (with its ReelRunner) for one page. prefix: put "[<id>] " before its log lines (several pages)."""
+    """A jobs.Runner for one page. prefix: put "[<id>] " before its log lines (several pages)."""
     plog = page_log(log, page.id) if prefix else log
     renderer = ComfyRenderer(base_cfg.get("COMFY_URL", "http://127.0.0.1:8188"),
                              int(base_cfg.get("GENERATE_TIMEOUT_SECONDS", "300")), log=plog, namespace=page.id)
     supa = Supa(page.url, page.key)
-    reels = ReelRunner(supa, renderer, log=plog, output_root=page.output_root, reels_dir=page.reels_dir,
-                       preview_cast=page.preview_cast)
     # The heartbeat is fixed (2.8.0): once a minute + at once on a change; the website calls the PC offline after 3
     # minutes without one, so an old worker.env's HEARTBEAT_SECONDS=15 is not used any more.
     return Runner(supa, renderer, page.output_root, page.cache_dir,
                   float(base_cfg.get("POLL_SECONDS", "3")), HEARTBEAT_SECONDS,
-                  log=plog, reels=reels, look=photo_look.settings(page.look_cfg, base_cfg, log=plog),
+                  log=plog, look=photo_look.settings(page.look_cfg, base_cfg, log=plog),
                   autopilot=autopilot.from_env(page.autopilot_cfg, log=plog))
 
 
@@ -169,7 +159,6 @@ class MultiRunner:
             slot = self.slots[i]
             if self.clock() < max(slot.off_until, slot.poll_at):
                 continue
-            slot.runner.sweep_old_previews()  # once a day per page, never raises
             try:
                 ran = slot.runner.tick()
             except Exception as e:

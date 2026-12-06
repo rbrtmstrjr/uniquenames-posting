@@ -60,15 +60,9 @@ class Supa:
         return self._req("PATCH", "/rest/v1/%s?%s" % (table, match), values, {"Prefer": "return=minimal"})
 
     def upload(self, bucket, path, data, content_type="image/jpeg", timeout=None):
-        # timeout: a reel preview (up to ~45 MB) needs longer than the default
+        # timeout: None = the client's (self.timeout)
         return self._req("POST", "/storage/v1/object/%s/%s" % (bucket, urllib.parse.quote(path)), data,
                          {"Content-Type": content_type, "x-upsert": "true"}, timeout=timeout)
-
-    def list(self, bucket, prefix="", limit=1000, offset=0):
-        """Objects directly under `prefix` (a folder): [{name, id, created_at, ...}]; sub-folders have id null."""
-        return self._req("POST", "/storage/v1/object/list/%s" % bucket,
-                         {"prefix": prefix, "limit": limit, "offset": offset,
-                          "sortBy": {"column": "name", "order": "asc"}}) or []
 
     def download(self, bucket, path):
         return self._req("GET", "/storage/v1/object/authenticated/%s/%s" % (bucket, urllib.parse.quote(path)), raw=True)

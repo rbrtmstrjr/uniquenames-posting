@@ -1,6 +1,6 @@
 # The card photo look (2.7.2): a light Camera Raw-style finish on every NEW card photo (post, closing and preview
 # cards), applied once right after Z-Image and before the photo is stored and stamped, so a restamp (which reuses the
-# stored photo) never applies it twice. Reels never get it (reels.py does not use this module).
+# stored photo) never applies it twice.
 #
 #   Vibrance: a non-linear saturation lift around each pixel's own luminance. Muted colours get the most, already
 #   strong colours almost nothing, greys/whites/blacks none (no colour cast) and skin tones (warm orange/red hues,

@@ -24,12 +24,18 @@ class FakeSupa:
         self.match_zero = False
         self.rpc_args = []
         self.selects = []
+        self.autopilot = False  # an Autopilot run is active (022): claim_next_job's answer says so
 
     def rpc(self, fn, args=None):
         self.rpcs.append(fn)
         self.rpc_args.append(args)
         if fn == "claim_next_card":
             return self.jobs.pop(0) if self.jobs else None
+        if fn == "claim_next_job":
+            # like the real one (020, 022, 025): a card first; else "none" while an Autopilot run is active; else null
+            if self.jobs:
+                return {"kind": "card", "job": self.jobs.pop(0), "autopilot": self.autopilot}
+            return {"kind": "none", "autopilot": True} if self.autopilot else None
         return 0
 
     def select(self, table, query):
@@ -114,6 +120,24 @@ class JobsTest(unittest.TestCase):
         return [u for u in self.supa.updates if u[0] == "cards"][-1]
 
     def test_no_job(self):
+        self.assertFalse(self.run_.tick())
+        self.assertEqual(self.supa.rpcs, ["claim_next_job"])     # 2.11.0: every runner asks in one request
+        self.assertEqual(self.supa.rpc_args, [{"p_comfy_ok": True, "p_music": True, "p_requeue": True}])
+
+    def test_the_autopilot_flag_reaches_the_pinger(self):
+        notes = []
+        self.run_.autopilot = type("P", (), {"note": lambda _s, a: notes.append(a)})()
+        self.supa.autopilot = True
+        self.supa.jobs.append(job())
+        self.assertTrue(self.run_.tick())                        # a card, with the flag
+        self.assertFalse(self.run_.tick())                       # nothing to make, the run is still active
+        self.supa.autopilot = False
+        self.assertFalse(self.run_.tick())                       # null: no run
+        self.assertEqual(notes, [True, True, False])
+        self.assertEqual(self.supa.rpcs, ["claim_next_job"] * 3)
+
+    def test_no_job_on_a_database_without_020(self):
+        self.run_.one_claim_off_until = float("inf")             # claim_next_job is missing: the old calls
         self.assertFalse(self.run_.tick())
         self.assertEqual(self.supa.rpcs, ["requeue_stuck_cards", "claim_next_card"])
 
@@ -257,10 +281,17 @@ class JobsTest(unittest.TestCase):
     def test_comfy_down_claims_restamps_only(self):
         self.run_.renderer = FakeRenderer(ok=False)
         self.run_.tick()
-        self.assertEqual(self.supa.rpc_args[-1], {"p_restamp_only": True})
+        self.assertEqual((self.supa.rpcs[-1], self.supa.rpc_args[-1]["p_comfy_ok"]), ("claim_next_job", False))
         self.run_.renderer = FakeRenderer()
         self.run_.tick()
-        self.assertIsNone(self.supa.rpc_args[-1])
+        self.assertEqual((self.supa.rpcs[-1], self.supa.rpc_args[-1]["p_comfy_ok"]), ("claim_next_job", True))
+        self.run_.one_claim_off_until = float("inf")             # a database without 020: the old call says it too
+        self.run_.renderer = FakeRenderer(ok=False)
+        self.run_.tick()
+        self.assertEqual((self.supa.rpcs[-1], self.supa.rpc_args[-1]), ("claim_next_card", {"p_restamp_only": True}))
+        self.run_.renderer = FakeRenderer()
+        self.run_.tick()
+        self.assertEqual((self.supa.rpcs[-1], self.supa.rpc_args[-1]), ("claim_next_card", None))
 
     def test_housekeeping(self):
         import time
