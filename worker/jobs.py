@@ -9,6 +9,8 @@
 # its PC copy is 00-front.jpg, first in the post's folder.
 # 2.11.0: Reels removed (025): every runner claims through claim_next_job (cards, and the Autopilot flag that keeps the
 # pinger knocking); a database without 020 still gets the old card calls. Any other kind of job is logged and skipped.
+# 2.12.0: Name Reels (026): kind 'reel' is one step of a slideshow reel (name_reels.ReelSteps: sample, voice, photo, music,
+# render), after the cards; the idle path also runs the storage cleanup of posted reels, at most once an hour.
 import datetime
 import io
 import json
@@ -25,7 +27,7 @@ import photo_look
 from render import JobError, card_layout, detail_line, slugify, text_style
 from supa import SupaError
 
-VERSION = "2.11.0"
+VERSION = "2.12.0"
 BUCKET = "cards"
 COMFY_CLOSED = "ComfyUI is closed. Open ComfyUI Desktop on your PC, then press Retry."
 NO_NET_SAVE = "Couldn't reach the internet to save this card. Press Retry."
@@ -131,7 +133,7 @@ def with_post_fonts(settings, fonts):
 
 class Runner:
     def __init__(self, supa, renderer, output_root, cache_dir, poll_seconds=3.0, heartbeat_seconds=HEARTBEAT_SECONDS,
-                 log=print, look=None, autopilot=None):
+                 log=print, look=None, autopilot=None, reels=None):
         self.supa = supa
         self.renderer = renderer
         self.output_root = output_root
@@ -144,6 +146,7 @@ class Runner:
         self.stop_event = threading.Event()
         self.look = look               # (vibrance, texture) for new card photos (photo_look, 2.7.2); None/0,0 = off
         self.autopilot = autopilot        # autopilot.AutopilotPinger, or None (Autopilot off for this page)
+        self.reels = reels                # name_reels.ReelSteps, or None (no reel steps on this runner)
         self.busy = False              # a card of this page is being made
         self.busy_elsewhere = None     # set by pages.MultiRunner: () -> True while another page's job runs
         self.one_claim_off_until = 0.0 # claim_next_job is missing (020 not run): the old calls until then
@@ -213,6 +216,11 @@ class Runner:
         ran = self._tick()
         if ran:
             self.last_job_at = time.time()
+        elif self.reels:
+            try:
+                self.reels.cleanup_due()   # at most once an hour (the check itself is local, no request)
+            except Exception as e:
+                self.log("name reel cleanup failed: %s" % str(e)[:200])
         return ran
 
     def idle_wait(self, now=None):
@@ -260,6 +268,8 @@ class Runner:
             return False
         if kind == "card":
             return self._card(job)
+        if kind == "reel":
+            return self._reel(job)
         self.log("unknown job kind from claim_next_job: %r (skipped; update the worker)" % (kind,))
         return False
 
@@ -305,6 +315,20 @@ class Runner:
             self.current = None
             self.busy = False
         return True
+
+    def _reel(self, job):
+        """One step of a name reel (2.12.0). The website shows the PC busy while it runs (the reel's id goes in
+        worker_status.current_card_id; the voice sample has no reel, so only busy_elsewhere sees that one)."""
+        if not self.reels:
+            self.log("name reel step claimed but this worker has no reel steps (skipped; it frees itself in 10 minutes)")
+            return False
+        self.current = (job.get("reel") or {}).get("id")
+        self.busy = True
+        try:
+            return self.reels.run(job)
+        finally:
+            self.current = None
+            self.busy = False
 
     def _settings(self):
         # select=* (not a column list): the text columns arrive with migration 002, and naming

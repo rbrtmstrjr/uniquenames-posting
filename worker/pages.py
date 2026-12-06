@@ -27,6 +27,8 @@ import photo_look
 from jobs import HEARTBEAT_SECONDS, Runner, idle_poll_seconds
 from render import ComfyRenderer, default_output_root, load_env
 from supa import Supa
+import name_reels
+import reel_voice
 
 DEFAULT_PAGE = "unique-names"
 PAGE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -36,7 +38,8 @@ REQUIRED = ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
 
 
 class Page:
-    def __init__(self, id, label, url, key, output_root, cache_dir, source, look_cfg=None, autopilot_cfg=None):
+    def __init__(self, id, label, url, key, output_root, cache_dir, source, look_cfg=None, autopilot_cfg=None,
+                 eleven_key=None):
         self.id = id                      # also the ComfyUI namespace: <id>/raw..., client id <id>-worker
         self.label = label
         self.url = url
@@ -46,6 +49,7 @@ class Page:
         self.source = source              # "worker.env" or "pages\<file>.env"
         self.look_cfg = look_cfg or {}    # this page's own PHOTO_VIBRANCE / PHOTO_TEXTURE (2.7.2; unset = worker.env's)
         self.autopilot_cfg = autopilot_cfg or {}  # AUTOPILOT_URL / AUTOPILOT_SECRET (2.9.0; unset = Autopilot off)
+        self.eleven_key = (eleven_key or "").strip()  # this page's own ELEVENLABS_API_KEY (2.12.0; unset = worker.env's)
 
     def __repr__(self):
         return "Page(%s, %s)" % (self.id, self.source)
@@ -67,7 +71,8 @@ def _page(cfg, page_id, here, source):
     return Page(page_id, label, cfg["SUPABASE_URL"].strip(), cfg["SUPABASE_SERVICE_ROLE_KEY"].strip(),
                 (cfg.get("OUTPUT_ROOT") or "").strip() or default_output_root(label), cache, source,
                 {k: cfg[k] for k in photo_look.KEYS if (cfg.get(k) or "").strip()},
-                autopilot_cfg={k: cfg[k] for k in ("AUTOPILOT_URL", "AUTOPILOT_SECRET") if (cfg.get(k) or "").strip()})
+                autopilot_cfg={k: cfg[k] for k in ("AUTOPILOT_URL", "AUTOPILOT_SECRET") if (cfg.get(k) or "").strip()},
+                eleven_key=cfg.get("ELEVENLABS_API_KEY"))
 
 
 def discover_pages(here, base_cfg):
@@ -118,12 +123,16 @@ def build_runner(page, base_cfg, log, prefix=False):
     renderer = ComfyRenderer(base_cfg.get("COMFY_URL", "http://127.0.0.1:8188"),
                              int(base_cfg.get("GENERATE_TIMEOUT_SECONDS", "300")), log=plog, namespace=page.id)
     supa = Supa(page.url, page.key)
+    # Name Reels (2.12.0): the page's own ElevenLabs key, else worker.env's; none = the voice steps say so in plain words
+    key = page.eleven_key or (base_cfg.get("ELEVENLABS_API_KEY") or "").strip()
+    reels = name_reels.ReelSteps(supa, renderer, reel_voice.ElevenLabs(key) if key else None, page.output_root,
+                                 page.cache_dir, log=plog, look=photo_look.settings(page.look_cfg, base_cfg, log=plog))
     # The heartbeat is fixed (2.8.0): once a minute + at once on a change; the website calls the PC offline after 3
     # minutes without one, so an old worker.env's HEARTBEAT_SECONDS=15 is not used any more.
     return Runner(supa, renderer, page.output_root, page.cache_dir,
                   float(base_cfg.get("POLL_SECONDS", "3")), HEARTBEAT_SECONDS,
                   log=plog, look=photo_look.settings(page.look_cfg, base_cfg, log=plog),
-                  autopilot=autopilot.from_env(page.autopilot_cfg, log=plog))
+                  autopilot=autopilot.from_env(page.autopilot_cfg, log=plog), reels=reels)
 
 
 class _Slot:

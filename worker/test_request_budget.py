@@ -17,6 +17,7 @@ from unittest import mock
 from PIL import Image
 
 import jobs
+import name_reels
 from supa import SupaError
 from test_jobs import job
 
@@ -63,6 +64,8 @@ class CountingSupa:
 
     def select(self, table, query):
         self.calls["select " + table] += 1
+        if table == "name_reels":
+            return []
         return [{"handle": "@unique_names", "width": 64, "height": 64}]
 
     def update(self, table, match, values, returning=False):
@@ -101,7 +104,7 @@ class Renderer:
         return photo
 
 
-def simulate(version, seconds, cards=0, idle_since=None):
+def simulate(version, seconds, cards=0, idle_since=None, reels=False):
     """Requests the worker sends in `seconds` of fake time. version "2.7.2" = the old calls at the old pace: two calls
     every 3 s poll (requeue_stuck_cards, claim_next_card), a heartbeat every 15 s. "2.8.0" = this worker on a database
     with migration 020."""
@@ -117,6 +120,9 @@ def simulate(version, seconds, cards=0, idle_since=None):
             p.start()
         runner = jobs.Runner(supa, Renderer(clock), os.path.join(root, "out"), os.path.join(root, "cache"),
                              log=lambda m: None)
+        if reels:   # 2.12.0: the hourly storage cleanup of posted reels rides on the idle poll
+            runner.reels = name_reels.ReelSteps(supa, Renderer(clock), None, os.path.join(root, "out"),
+                                                os.path.join(root, "cache"), log=lambda m: None)
         if old:
             runner.one_claim_off_until = math.inf          # 2.7.2 never asked for claim_next_job
             runner.heartbeat_seconds = runner.heartbeat_check_seconds = 15.0
@@ -166,6 +172,13 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(set(s.calls), {"rpc claim_next_job", "update worker_status"})
         self.assertEqual(s.total, 5_760 + 1_440)
         self.assertLess(s.total / simulate("2.7.2", DAY, idle_since=DAY).total, 0.12)   # > 88 % fewer
+
+    def test_reel_cleanup_adds_at_most_24_requests_to_an_idle_day(self):
+        base = simulate("2.8.0", DAY, idle_since=DAY)
+        with_reels = simulate("2.8.0", DAY, idle_since=DAY, reels=True)
+        self.assertLessEqual(with_reels.calls["select name_reels"], 24)
+        self.assertGreater(with_reels.calls["select name_reels"], 0)
+        self.assertEqual(with_reels.total - base.total, with_reels.calls["select name_reels"])
 
     def test_just_started_or_just_finished_polls_fast_for_a_minute(self):
         s = simulate("2.8.0", HOUR)                        # idle clock starts at the start

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from PIL import Image, ImageDraw, ImageFilter
 
 import fonts
+import reel_mix
 from render import (JobError, LAYOUT, MEANING_TRACK, _largest, _text_w, _tracked_bbox, _track_px, _draw_text,
                     balanced_lines, fit_meaning, fit_title, fit_to_size)
 from reel_voice import ffmpeg_exe
@@ -338,6 +339,24 @@ def _frames(total, segs, slides, layers, sources, log):
                 log("reel frames: %d%%" % round(100.0 * (k + 1) / n))
     finally:
         ex.shutdown(wait=True, cancel_futures=True)
+
+
+SQUARE, TALL = "Composition: square frame", "Composition: tall vertical 9:16 frame"
+
+
+def tall_prompt(prompt):
+    """A card's photo prompt asked for a tall 9:16 frame instead of a square one."""
+    return prompt.replace(SQUARE, TALL)
+
+
+def make_reel(slides, wavs, music_flac, style, handle, out_mp4, log=print):
+    """The whole assembly the look test and the worker share: timeline, the voice track, the mix (music_flac may be
+    None = no music), then render_reel into out_mp4. wavs: the 48 kHz voice WAV of each slide. Returns seconds."""
+    segs, total = timeline(slides)
+    with tempfile.TemporaryDirectory() as work:
+        voice = reel_mix.voice_track([(s.voice_at, w) for s, w in zip(segs, wavs)], total)
+        audio = reel_mix.mix(voice, music_flac, [s.start for s in segs[1:]], total, work)
+        return render_reel(slides, style, handle, audio, out_mp4, log)
 
 
 def render_reel(slides, style, handle, audio_wav, out_mp4, log=print):

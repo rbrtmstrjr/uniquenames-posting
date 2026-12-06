@@ -8,7 +8,6 @@ import datetime
 import os
 import random
 import sys
-import tempfile
 import time
 import urllib.parse
 
@@ -22,7 +21,6 @@ from supa import Supa
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PHOTO_W, PHOTO_H = 1088, 1920       # ComfyUI wants multiples of 16; fitted to 1080x1920 afterwards
-SQUARE, TALL = "Composition: square frame", "Composition: tall vertical 9:16 frame"
 MUSIC_TIMEOUT = 900
 
 
@@ -42,10 +40,6 @@ def parse_args(argv=None):
 
 def hook_line(gender, letter):
     return "Unique baby %s names that start with %s" % (gender, letter) if letter else "Unique baby %s names" % gender
-
-
-def tall_prompt(prompt):
-    return prompt.replace(SQUARE, TALL)
 
 
 def pick_names(supa, gender, letter, count):
@@ -115,7 +109,7 @@ def main(argv=None):
     look = photo_look.settings(cfg, log=print)
     photos = []
     for i in range(len(names) + 2):
-        prompt = tall_prompt(prompts[i % len(prompts)])
+        prompt = reel_video.tall_prompt(prompts[i % len(prompts)])
         print("picture %d of %d" % (i + 1, len(names) + 2))
         img = fit_to_size(renderer.generate_photo(prompt, random.randrange(2 ** 32), PHOTO_W, PHOTO_H), reel_video.W, reel_video.H)
         if look and any(look):
@@ -142,15 +136,11 @@ def main(argv=None):
         music = reel_music.make_bed(comfy, total + 2, random.randrange(2 ** 32), MUSIC_TIMEOUT)
     phase("music")
 
-    with tempfile.TemporaryDirectory() as work:
-        voice = reel_mix.voice_track([(s.voice_at, w) for s, w in zip(segs, wavs)], total)
-        audio = reel_mix.mix(voice, music, [s.start for s in segs[1:]], total, work)
-        phase("mix")
-        out_dir = os.path.join(default_output_root(), "Reels")
-        os.makedirs(out_dir, exist_ok=True)
-        out = os.path.join(out_dir, "look-test %s.mp4" % datetime.datetime.now().strftime("%Y-%m-%d %H%M"))
-        seconds = reel_video.render_reel(slides, style, handle, audio, out)
-        phase("video")
+    out_dir = os.path.join(default_output_root(), "Reels")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, "look-test %s.mp4" % datetime.datetime.now().strftime("%Y-%m-%d %H%M"))
+    seconds = reel_video.make_reel(slides, wavs, music, style, handle, out)
+    phase("mix and video")
 
     for name, secs in timings:
         print("%-18s %6.1f s" % (name, secs))
