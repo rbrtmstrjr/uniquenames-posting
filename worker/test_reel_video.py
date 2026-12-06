@@ -5,8 +5,11 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 import wave
+from unittest import mock
 
 import imageio_ffmpeg
 import numpy as np
@@ -61,6 +64,8 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(JobError) as cm:
             rv.timeline([slide("hook", "Hook", seconds=85.1)])
         self.assertIn("85", str(cm.exception))
+        # a reel always has 8 names, so the way out is a shorter name, never fewer names
+        self.assertTrue(str(cm.exception).endswith("at most 85 seconds. Swap a long name for a shorter one."))
 
 
 class TextLayerTest(unittest.TestCase):
@@ -205,6 +210,112 @@ class EncodeFailureTest(unittest.TestCase):
                 rv.encode(frames, os.path.join(d, "missing.wav"), out)
             self.assertIn("ffmpeg couldn't make the video", str(cm.exception))
             self.assertEqual(os.listdir(d), [])
+
+
+class FakeStdin:
+    """ffmpeg's stdin: 'ok' takes every frame, 'stall' blocks in write until the process is killed, 'broken' takes one
+    frame and then fails like a pipe ffmpeg stopped reading."""
+
+    def __init__(self, mode):
+        self.mode, self.frames, self.closed = mode, 0, False
+        self.killed = threading.Event()
+
+    def write(self, data):
+        if self.mode == "stall":
+            self.killed.wait(30)
+            raise OSError(22, "Invalid argument")
+        if self.mode == "broken" and self.frames >= 1:
+            raise BrokenPipeError(32, "Broken pipe")
+        self.frames += 1
+
+    def close(self):
+        self.closed = True
+
+
+class FakeProc:
+    """A Popen stand-in: makes the .part like ffmpeg would, exits with `code` (or -9 once killed)."""
+
+    def __init__(self, mode, code=0):
+        self.stdin, self.code, self.killed, self.returncode = FakeStdin(mode), code, False, None
+        self.args = None
+
+    def __call__(self, cmd, **kw):
+        self.args = cmd
+        with open(cmd[-1], "wb") as f:
+            f.write(b"partial")
+        return self
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        self.returncode = -9 if self.killed else self.code
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.stdin.killed.set()
+
+
+class EncodeWatchdogTest(unittest.TestCase):
+    def run_encode(self, proc, n=3, wait=0.6):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, True))
+        out = os.path.join(d, "out.mp4")
+        frames = (Image.new("RGB", (rv.W, rv.H)) for _ in range(n))
+        with mock.patch.object(rv.subprocess, "Popen", proc), mock.patch.object(rv, "ENCODE_WAIT", wait):
+            t0 = time.monotonic()
+            try:
+                rv.encode(frames, "a.wav", out)
+                err = None
+            except JobError as e:
+                err = e
+        return d, err, time.monotonic() - t0
+
+    def test_a_stalled_ffmpeg_is_killed_and_the_part_removed(self):
+        proc = FakeProc("stall")
+        d, err, took = self.run_encode(proc, n=20)
+        self.assertIsNotNone(err)
+        self.assertTrue(str(err).startswith("ffmpeg couldn't make the video: it stopped taking frames"))
+        self.assertTrue(proc.killed)
+        self.assertLess(took, 10)                       # the worker thread is not hung
+        self.assertEqual(os.listdir(d), [])             # no .part, no mp4
+
+    def test_a_failed_write_is_an_error_even_if_ffmpeg_exits_0(self):
+        proc = FakeProc("broken", code=0)
+        d, err, _ = self.run_encode(proc, n=5)
+        self.assertIsNotNone(err)
+        self.assertIn("ffmpeg couldn't make the video", str(err))
+        self.assertIn("cut short", str(err))
+        self.assertEqual(os.listdir(d), [])
+
+    def test_a_failed_write_with_an_ffmpeg_error_says_so(self):
+        proc = FakeProc("broken", code=1)
+        d, err, _ = self.run_encode(proc, n=5)
+        self.assertTrue(str(err).startswith("ffmpeg couldn't make the video: "))
+        self.assertEqual(os.listdir(d), [])
+
+    def test_every_frame_written_and_exit_0_renames_the_part(self):
+        proc = FakeProc("ok")
+        d, err, _ = self.run_encode(proc, n=7)
+        self.assertIsNone(err)
+        self.assertEqual(proc.stdin.frames, 7)
+        self.assertTrue(proc.stdin.closed)
+        self.assertEqual(os.listdir(d), ["out.mp4"])
+
+    def test_a_frame_error_stops_ffmpeg_and_removes_the_part(self):
+        proc = FakeProc("ok")
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, True))
+
+        def frames():
+            yield Image.new("RGB", (rv.W, rv.H))
+            raise RuntimeError("boom")
+        with mock.patch.object(rv.subprocess, "Popen", proc):
+            with self.assertRaises(RuntimeError):
+                rv.encode(frames(), "a.wav", os.path.join(d, "out.mp4"))
+        self.assertTrue(proc.killed)
+        self.assertEqual(os.listdir(d), [])
 
 
 class RenderReelTest(unittest.TestCase):

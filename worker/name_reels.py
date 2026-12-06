@@ -1,7 +1,8 @@
 # Name Reels (2.12.0): the PC makes a 9:16 slideshow reel of baby names one step at a time. The database hands out ONE
 # step per claim (supabase/migrations/026_name_reels.sql: claim_next_name_reel_step), and jobs.Runner passes it to
 # ReelSteps.run: sample (the owner's voice sample), voice (one ElevenLabs line per slide), photo (one picture),
-# music (one ACE-Step bed), render (mix + video). Every save is version-guarded: a slide is written with
+# music (one ACE-Step bed, MUSIC_SPARE s longer than the reel), render (mix + video; a bed that ends before the reel, after
+# an edit made the lines longer, is dropped first so the next claim makes new music). Every save is version-guarded: a slide is written with
 # id=eq.X&version=eq.V and a reel with id=eq.X&version=eq.V, so a result the owner edited past is dropped (its uploads are
 # removed and the claim is cleared, so the edited reel carries on at once instead of waiting for the 10-minute requeue).
 # Files live in the 'name-reels' bucket; the finished MP4 also stays on this PC in <output root>\Reels.
@@ -16,6 +17,7 @@ import urllib.parse
 from PIL import Image
 
 import photo_look
+import reel_mix
 import reel_music
 import reel_video
 import reel_voice
@@ -26,15 +28,18 @@ REEL_BUCKET = "name-reels"
 SAMPLE_TEXT = "Hi mama! Here are some beautiful baby names you'll love."
 PHOTO_W, PHOTO_H = 1088, 1920       # ComfyUI wants multiples of 16; fitted to 1080x1920 afterwards
 MUSIC_TIMEOUT = 900
+MUSIC_SPARE = 6.0                   # the bed is made this much longer than the reel, so a slightly longer line still fits
 MAX_TRIES = 3                       # the claim counts every try: the 3rd failure needs the owner
 CLEANUP_EVERY = 3600.0              # the storage cleanup looks at most once an hour
 CLEANUP_AFTER_DAYS = 2
 
-NO_KEY = "ElevenLabs key missing: add ELEVENLABS_API_KEY to worker.env, then press Try again."
+NO_KEY = ("ElevenLabs key missing: add ELEVENLABS_API_KEY to worker.env, then restart the worker (Task Scheduler: End, "
+          "then Run) and press Try again.")
 NO_VOICE = "Pick a voice in Settings > Reels, then press Try again."
 NO_NET_SAVE = "Couldn't reach the internet to save this reel. Press Try again."
 NO_NET_LOAD = "Couldn't reach the internet to load a file for this reel. Press Try again."
 STALE = "stale reel result dropped (the reel changed while it was being made)"
+DEFAULT_HANDLE = "@unique_names"    # the settings column's default (render.validate_card falls back to it too)
 
 
 def now_iso():
@@ -51,11 +56,23 @@ def _safe_filename(text):
     return s[:80] or "reel"
 
 
+def page_handle(settings):
+    """The page's @handle exactly as its cards stamp it: the handle of the page's own settings row (each page is its own
+    project, so Name Nest gets its own); a row without one gets the column's default, like the cards."""
+    return str(settings.get("handle") or DEFAULT_HANDLE)
+
+
 def _seconds(value):
     try:
         return round(float(value), 2)
     except (TypeError, ValueError):
         raise JobError("A reel line has no voice length yet. Press Try again.")
+
+
+def _total(slides):
+    """The reel's length in seconds from its slides' voice lengths (kind + voice_seconds, in order)."""
+    return reel_video.timeline([reel_video.SlideMedia(s["kind"], None, "", "", _seconds(s.get("voice_seconds")))
+                                for s in slides])[1]
 
 
 class ReelSteps:
@@ -95,7 +112,7 @@ class ReelSteps:
                 self.log(traceback.format_exc())
             msg = str(e) if isinstance(e, JobError) else "Something went wrong on your PC: %s" % (str(e) or type(e).__name__)
             if step == "sample":
-                self.log("voice sample failed (asked again in a few minutes): %s" % msg[:300])
+                self._sample_failed(job, msg)
             elif reel.get("id"):
                 self._fail(reel, msg)
         return True
@@ -109,7 +126,22 @@ class ReelSteps:
         path = "samples/%s.mp3" % voice_id
         self._upload(path, mp3, "audio/mpeg")
         self._net(lambda: self.supa.update("settings", "id=eq.1", {
-            "voice_sample_path": path, "voice_sample_voice_id": voice_id, "voice_sample_claimed_at": None}), NO_NET_SAVE)
+            "voice_sample_path": path, "voice_sample_voice_id": voice_id, "voice_sample_error": None,
+            "voice_sample_claimed_at": None}), NO_NET_SAVE)
+
+    def _sample_failed(self, job, msg):
+        """The sample could not be made: Settings > Reels shows why, with Try again. It is marked as tried for this voice
+        (no sample, the error), so it is not asked for again every 5 minutes; Try again or a new voice asks again."""
+        self.log("voice sample failed: %s" % msg[:300])
+        voice_id = job.get("voice_id")
+        if not voice_id:
+            return
+        try:
+            self._net(lambda: self.supa.update("settings", "id=eq.1", {
+                "voice_sample_path": None, "voice_sample_voice_id": voice_id, "voice_sample_error": msg[:300],
+                "voice_sample_claimed_at": None}), NO_NET_SAVE)
+        except Exception as e:
+            self.log("could not save why the voice sample failed (asked again in a few minutes): %s" % e)
 
     def _voice(self, reel, slides):
         eleven = self._speaker()
@@ -145,9 +177,6 @@ class ReelSteps:
             self._stale(reel, [path])
             return
         self._cache_put(path, data)
-        old = slide.get("photo_path")
-        if old and old != path:
-            self._remove([old])
         self._release(reel, {})
 
     def _music(self, reel):
@@ -160,11 +189,10 @@ class ReelSteps:
             % urllib.parse.quote(str(reel["id"]), safe="")), NO_NET_LOAD)
         if not rows:
             raise JobError("This reel has no slides. Press Try again.")
-        media = [reel_video.SlideMedia(r["kind"], None, "", "", _seconds(r.get("voice_seconds"))) for r in rows]
-        _segs, total = reel_video.timeline(media)
-        bed = reel_music.make_bed(comfy, total + 2, int(reel.get("music_seed") or 0), MUSIC_TIMEOUT, self.beat,
+        total = _total(rows)
+        bed = reel_music.make_bed(comfy, total + MUSIC_SPARE, int(reel.get("music_seed") or 0), MUSIC_TIMEOUT, self.beat,
                                   ns=getattr(self.renderer, "namespace", None))
-        path = "music/%s/v%d.flac" % (reel["id"], int(reel["version"]))
+        path = self._music_path(reel)
         self._upload(path, bed, "audio/flac")
         if not self._release(reel, {"music_path": path}):
             self._remove([path])
@@ -174,12 +202,16 @@ class ReelSteps:
     def _render(self, reel, slides):
         if not slides:
             raise JobError("This reel has no slides. Press Try again.")
-        settings = self._settings()
-        style, handle = text_style(settings), settings.get("handle") or "@uniquenames"
-        media, wavs = [], []
         for s in slides:
             if not s.get("photo_path") or not s.get("voice_path"):
                 raise JobError("A picture or voice line is missing from this reel. Press Try again.")
+        music = self._load(reel["music_path"]) if reel.get("music_path") else None
+        if music is not None and self._music_too_short(reel, music, _total(slides)):
+            return
+        settings = self._settings()
+        style, handle = text_style(settings), page_handle(settings)
+        media, wavs = [], []
+        for s in slides:
             photo = Image.open(io.BytesIO(self._load(s["photo_path"]))).convert("RGB")
             wav = reel_voice.mp3_to_wav48(self._load(s["voice_path"]))
             if s["kind"] == "hook":
@@ -190,10 +222,11 @@ class ReelSteps:
                 title, meaning = s.get("name") or "", s.get("meaning") or ""
             media.append(reel_video.SlideMedia(s["kind"], photo, title, meaning, _seconds(s.get("voice_seconds"))))
             wavs.append(wav)
-        music = self._load(reel["music_path"]) if reel.get("music_path") else None
         out_dir = os.path.join(self.output_root, "Reels")
         os.makedirs(out_dir, exist_ok=True)
-        out = os.path.join(out_dir, "%s %s.mp4" % (datetime.date.today().isoformat(), _safe_filename(reel["title"])))
+        # the reel's id in the name: two reels with the same title on the same day never overwrite each other
+        out = os.path.join(out_dir, "%s %s %s.mp4" % (datetime.date.today().isoformat(), _safe_filename(reel["title"]),
+                                                      str(reel["id"])[:8]))
         seconds = reel_video.make_reel(media, wavs, music, style, handle, out, self.log)
         with open(out, "rb") as f:
             data = f.read()
@@ -202,6 +235,25 @@ class ReelSteps:
         values = {"video_path": path, "video_seconds": round(seconds, 2), "pc_path": out, "status": "ready", "error": None}
         if not self._release(reel, values):
             self._remove([path])
+
+    def _music_path(self, reel):
+        return "music/%s/v%d.flac" % (reel["id"], int(reel["version"]))
+
+    def _music_too_short(self, reel, music, total):
+        """True when the music bed ends before the reel does (the lines got longer after it was made, e.g. a swapped
+        name or a new say-as): the bed is dropped with a version-guarded save (its file removed after the save), so the
+        next claim makes new music and then renders. A bed made for this very version is used as it is (padded with
+        silence): asking again would make the same short bed forever."""
+        seconds = reel_mix.audio_seconds(music)
+        if seconds is None or seconds >= total - 0.01:
+            return False
+        if reel["music_path"] == self._music_path(reel):
+            self.log("name reel: the new music is %.1f s, shorter than the reel (%.1f s); its end is silent" % (seconds, total))
+            return False
+        self.log("name reel: the music (%.1f s) is shorter than the reel now (%.1f s); new music first" % (seconds, total))
+        if self._release(reel, {"music_path": None}):
+            self._remove([reel["music_path"]])
+        return True
 
     # ------------------------------------------------------------ saving
     def _save_slide(self, slide, values):

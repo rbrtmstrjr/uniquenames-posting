@@ -13,7 +13,7 @@ from PIL import Image
 
 import jobs
 import name_reels
-from name_reels import REEL_BUCKET, SAMPLE_TEXT, ReelSteps
+from name_reels import NO_KEY, REEL_BUCKET, SAMPLE_TEXT, ReelSteps
 from render import JobError
 from supa import SupaError
 
@@ -120,13 +120,41 @@ class SampleTest(Base):
         self.assertIn("samples/VOICE12345.mp3", self.supa.uploads)
         self.assertEqual(self.supa.upload_args[0][0], REEL_BUCKET)
         self.assertEqual(self.supa.updates, [("settings", "id=eq.1", {
-            "voice_sample_path": "samples/VOICE12345.mp3", "voice_sample_voice_id": "VOICE12345", "voice_sample_claimed_at": None})])
+            "voice_sample_path": "samples/VOICE12345.mp3", "voice_sample_voice_id": "VOICE12345", "voice_sample_error": None,
+            "voice_sample_claimed_at": None})])
 
-    def test_sample_without_a_key_changes_nothing(self):
+    def failed_sample(self, msg):
+        return [("settings", "id=eq.1", {"voice_sample_path": None, "voice_sample_voice_id": "VOICE12345",
+                                         "voice_sample_error": msg, "voice_sample_claimed_at": None})]
+
+    def test_sample_without_a_key_says_why_on_settings(self):
+        # marked as tried for this voice (so it is not asked again every 5 minutes) with the plain message to show
         self.steps.eleven = None
-        self.steps.run({"step": "sample", "voice_id": "VOICE12345"})
-        self.assertEqual(self.supa.updates, [])
+        self.assertTrue(self.steps.run({"step": "sample", "voice_id": "VOICE12345"}))
+        self.assertEqual(self.supa.updates, self.failed_sample(NO_KEY))
+        self.assertEqual(self.supa.uploads, {})
         self.assertTrue(any("ElevenLabs key missing" in m for m in self.logs))
+
+    def test_an_elevenlabs_refusal_is_saved_cut_at_300(self):
+        self.steps.eleven = mock.Mock()
+        self.steps.eleven.speak.side_effect = JobError("ElevenLabs: voice not found. " + "x" * 400)
+        self.steps.run({"step": "sample", "voice_id": "VOICE12345"})
+        (_t, _m, values), = self.supa.updates
+        self.assertEqual(len(values["voice_sample_error"]), 300)
+        self.assertTrue(values["voice_sample_error"].startswith("ElevenLabs: voice not found."))
+        self.assertIsNone(values["voice_sample_path"])
+
+    def test_an_unexpected_sample_error_is_worded_plainly(self):
+        self.steps.eleven = mock.Mock()
+        self.steps.eleven.speak.side_effect = ValueError("bad thing")
+        self.steps.run({"step": "sample", "voice_id": "VOICE12345"})
+        self.assertEqual(self.supa.updates, self.failed_sample("Something went wrong on your PC: bad thing"))
+
+    def test_a_failed_error_save_is_only_logged(self):
+        self.steps.eleven = None
+        self.supa.fail_all_updates = True
+        self.assertTrue(self.steps.run({"step": "sample", "voice_id": "VOICE12345"}))
+        self.assertTrue(any("could not save why the voice sample failed" in m for m in self.logs))
 
 
 class VoiceTest(Base):
@@ -157,7 +185,8 @@ class VoiceTest(Base):
         self.steps.eleven = None
         self.steps.run({"step": "voice", "reel": reel(attempts=1), "slides": [slide(1)]})
         self.assertEqual(self.reel_updates()[0][1]["error"],
-                         "ElevenLabs key missing: add ELEVENLABS_API_KEY to worker.env, then press Try again.")
+                         "ElevenLabs key missing: add ELEVENLABS_API_KEY to worker.env, then restart the worker (Task Scheduler: "
+                         "End, then Run) and press Try again.")
         self.steps.eleven = self.eleven
         self.steps.run({"step": "voice", "reel": reel(voice_id=None), "slides": [slide(1)]})
         self.assertEqual(self.reel_updates()[1][1]["error"], "Pick a voice in Settings > Reels, then press Try again.")
@@ -174,9 +203,10 @@ class PhotoTest(Base):
         self.assertEqual(self.supa.updates[0], ("name_reel_slides", "id=eq.s1&version=eq.2", {"photo_path": path}))
         self.assertEqual(self.reel_updates(), [("id=eq.r1&version=eq.3", {"attempts": 0, "claimed_at": None})])
 
-    def test_an_older_photo_is_removed_after_the_save(self):
-        self.steps.run({"step": "photo", "reel": reel(), "slides": [slide(1, photo_path="photos/r1/s1-v1.jpg")]})
-        self.assertEqual(self.supa.removed, ["photos/r1/s1-v1.jpg"])
+    def test_a_saved_photo_removes_nothing(self):
+        # (the website removes a replaced photo when the owner asks for a new one; the step only gets slides with none)
+        self.steps.run({"step": "photo", "reel": reel(), "slides": [slide(1)]})
+        self.assertEqual(self.supa.removed, [])
 
     def test_a_stale_photo_is_removed(self):
         self.supa.zero = {"name_reel_slides"}
@@ -195,14 +225,14 @@ class MusicTest(Base):
             self.steps.run({"step": "music", "reel": reel(), "slides": []})
         return bed
 
-    def test_music_is_the_estimated_total_plus_two(self):
+    def test_music_is_the_estimated_total_plus_six(self):
         from reel_video import SlideMedia, timeline
         total = timeline([SlideMedia("hook", None, "", "", 2.0), SlideMedia("name", None, "", "", 3.0),
                           SlideMedia("closing", None, "", "", 2.0)])[1]
         bed = self.run_music()
         args = bed.call_args[0]
         self.assertEqual(args[0], "http://comfy")
-        self.assertAlmostEqual(args[1], total + 2)
+        self.assertAlmostEqual(args[1], total + 6)
         self.assertEqual(args[2], 11)
         self.assertIn("music/r1/v3.flac", self.supa.uploads)
         self.assertEqual(self.reel_updates(), [("id=eq.r1&version=eq.3", {"music_path": "music/r1/v3.flac", "attempts": 0, "claimed_at": None})])
@@ -222,8 +252,7 @@ class MusicTest(Base):
 class RenderTest(Base):
     def setUp(self):
         super().setUp()
-        self.supa.settings_row = [{"handle": "@uniquenames"}]
-        self.supa.rows["settings"] = [{"handle": "@uniquenames"}]
+        self.supa.rows["settings"] = [{"handle": "@unique_names"}]
         self.made = []
         buf = io.BytesIO()
         Image.new("RGB", (1080, 1920), (1, 2, 3)).save(buf, "JPEG")
@@ -231,6 +260,7 @@ class RenderTest(Base):
             self.supa.uploads["photos/r1/s%d.jpg" % i] = buf.getvalue()
             self.supa.uploads["voice/r1/s%d.mp3" % i] = b"mp3"
         self.supa.uploads["music/r1/v3.flac"] = b"flac"
+        self.supa.uploads["music/r1/v2.flac"] = b"old"         # music made for an older version of the reel
 
         def fake_make(slides, wavs, music, style, handle, out, log=print):
             self.made.append((slides, wavs, music, handle, out))
@@ -238,6 +268,10 @@ class RenderTest(Base):
                 f.write(b"mp4")
             return 12.345
         p = mock.patch("name_reels.reel_video.make_reel", fake_make)
+        p.start()
+        self.addCleanup(p.stop)
+        self.bed_seconds = mock.Mock(return_value=999.0)      # the music bed's length (reel_mix.audio_seconds)
+        p = mock.patch("name_reels.reel_mix.audio_seconds", self.bed_seconds)
         p.start()
         self.addCleanup(p.stop)
 
@@ -254,15 +288,74 @@ class RenderTest(Base):
                           ("closing", "Follow for more baby names.", "")])
         self.assertNotIn("AR-lo", [m.title for m in media])       # say_as is never drawn
         self.assertEqual(music, b"flac")
-        self.assertEqual(handle, "@uniquenames")
+        self.bed_seconds.assert_called_once_with(b"flac")
+        self.assertEqual(handle, "@unique_names")
         self.assertEqual(os.path.dirname(out), os.path.join(self.root, "out", "Reels"))
-        self.assertTrue(out.endswith("Unique baby names.mp4"))
+        self.assertTrue(out.endswith("Unique baby names r1.mp4"))
         self.assertTrue(os.path.basename(out).startswith(datetime.date.today().isoformat()))
         self.assertEqual(self.supa.uploads["video/r1/v3.mp4"], b"mp4")
         (match, values), = self.reel_updates()
         self.assertEqual(match, "id=eq.r1&version=eq.3")
         self.assertEqual(values, {"video_path": "video/r1/v3.mp4", "video_seconds": 12.35, "pc_path": out, "status": "ready",
                                   "error": None, "attempts": 0, "claimed_at": None})
+
+    def test_the_pc_copy_has_the_first_8_characters_of_the_reel_id(self):
+        # two reels with the same title made the same day never overwrite each other
+        rid = "0a1b2c3d-1111-4222-8333-444455556666"
+        for k in list(self.supa.uploads):
+            self.supa.uploads[k.replace("/r1/", "/%s/" % rid)] = self.supa.uploads[k]
+        slides = [dict(s, photo_path=s["photo_path"].replace("r1", rid), voice_path=s["voice_path"].replace("r1", rid))
+                  for s in self.slides()]
+        self.steps.run({"step": "render", "reel": reel(id=rid, music_path="music/%s/v3.flac" % rid), "slides": slides})
+        out = self.made[0][4]
+        self.assertEqual(os.path.basename(out), "%s Unique baby girl names 0a1b2c3d.mp4" % datetime.date.today().isoformat())
+
+    def test_the_handle_is_the_pages_own_like_the_cards(self):
+        self.supa.rows["settings"] = [{"handle": "@namenest"}]
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v3.flac"), "slides": self.slides()})
+        self.assertEqual(self.made[0][3], "@namenest")
+        self.supa.rows["settings"] = [{}]                      # a row without one: the column's default, like the cards
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v3.flac"), "slides": self.slides()})
+        self.assertEqual(self.made[1][3], "@unique_names")
+
+    def test_music_shorter_than_the_reel_is_made_again_first(self):
+        # a swap or a say-as made the lines longer after the music: drop it (version-guarded), remove its file after the
+        # save, and do not render; the next claim makes new music, then renders
+        self.bed_seconds.return_value = 5.0
+        self.assertTrue(self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v2.flac"), "slides": self.slides()}))
+        self.assertEqual(self.made, [])
+        self.assertEqual(self.reel_updates(), [("id=eq.r1&version=eq.3", {"music_path": None, "attempts": 0, "claimed_at": None})])
+        self.assertEqual(self.supa.removed, ["music/r1/v2.flac"])
+        self.assertEqual([u for u in self.supa.uploads if u.startswith("video/")], [])
+
+    def test_music_as_long_as_the_reel_is_used(self):
+        from reel_video import SlideMedia, timeline
+        total = timeline([SlideMedia(k, None, "", "", 1.5) for k in ("hook", "name", "closing")])[1]
+        self.bed_seconds.return_value = total
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v2.flac"), "slides": self.slides()})
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(self.supa.removed, [])
+
+    def test_short_music_made_for_this_version_is_used_padded(self):
+        # asking again would make the same short bed forever
+        self.bed_seconds.return_value = 5.0
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v3.flac"), "slides": self.slides()})
+        self.assertEqual(len(self.made), 1)
+        self.assertEqual(self.supa.removed, [])
+        self.assertTrue(any("its end is silent" in m for m in self.logs))
+
+    def test_music_of_unknown_length_is_used(self):
+        self.bed_seconds.return_value = None
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v2.flac"), "slides": self.slides()})
+        self.assertEqual(len(self.made), 1)
+
+    def test_short_music_on_a_stale_reel_keeps_its_file(self):
+        self.supa.zero = {"name_reels"}
+        self.bed_seconds.return_value = 5.0
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v2.flac"), "slides": self.slides()})
+        self.assertEqual(self.made, [])
+        self.assertEqual(self.supa.removed, [])
+        self.assertEqual(self.reel_updates()[-1], ("id=eq.r1", {"claimed_at": None}))
 
     def test_stale_render_removes_the_video(self):
         self.supa.zero = {"name_reels"}

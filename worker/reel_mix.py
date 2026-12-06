@@ -4,12 +4,14 @@
 #   mix          voice + music bed (18%, ducked about 9 dB under the voice by a sidechain, faded out over the last
 #                2 s) + whooshes (each peaking about 12 dB under the voice), then mastered with a two-pass
 #                loudnorm to -14 LUFS, true peak -1.5 dB. Output: 48 kHz stereo 16-bit WAV, exactly `total` s.
+#   audio_seconds  how long a music bed is (the FLAC's STREAMINFO block, else ffmpeg's answer)
 import io
 import json
 import math
 import os
 import re
 import subprocess
+import tempfile
 import wave
 
 import numpy as np
@@ -37,6 +39,42 @@ def _ffmpeg(args, cwd=None, what="the sound"):
     if r.returncode != 0:
         raise JobError("ffmpeg couldn't make %s: %s" % (what, r.stderr.decode("utf-8", "replace")[-200:]))
     return r.stderr.decode("utf-8", "replace")
+
+
+def flac_seconds(data):
+    """Length in seconds of FLAC bytes from the STREAMINFO block (total samples / sample rate), or None when the bytes
+    are not a FLAC or it does not say (an ID3 tag in front is skipped)."""
+    data = bytes(data or b"")
+    i = 0
+    if data[:3] == b"ID3" and len(data) >= 10:  # ID3v2: 10-byte header, a synchsafe size, maybe a 10-byte footer
+        size = (data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14 | (data[8] & 0x7F) << 7 | (data[9] & 0x7F)
+        i = 10 + size + (10 if data[5] & 0x10 else 0)
+    if data[i:i + 4] != b"fLaC" or len(data) < i + 8 + 34:
+        return None
+    block = data[i + 4:i + 8]
+    if block[0] & 0x7F != 0 or int.from_bytes(block[1:4], "big") < 34:  # STREAMINFO is always the first block
+        return None
+    info = int.from_bytes(data[i + 8 + 10:i + 8 + 18], "big")  # rate (20 bits), channels (3), bits (5), samples (36)
+    rate, samples = info >> 44, info & ((1 << 36) - 1)
+    if not rate or not samples:
+        return None
+    return samples / float(rate)
+
+
+def audio_seconds(data):
+    """How long a music bed is, in seconds: from its FLAC header, else as ffmpeg reads it; None if neither can tell."""
+    seconds = flac_seconds(data)
+    if seconds is not None:
+        return seconds
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "music"), "wb") as f:
+            f.write(data or b"")
+        try:
+            text = _ffmpeg(["-i", "music", "-f", "null", "-"], cwd=tmp, what="the music length")
+        except JobError:
+            return None
+    m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", text)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
 
 
 def _wav_bytes(samples, channels=1):

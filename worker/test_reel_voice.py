@@ -69,7 +69,8 @@ class SpeakTest(unittest.TestCase):
         cases = [
             (401, {"detail": {"status": "quota_exceeded", "message": "x"}}, "ElevenLabs: out of credits. Top up, then press Try again."),
             (402, {"detail": {"status": "payment", "message": "x"}}, "ElevenLabs: out of credits. Top up, then press Try again."),
-            (401, {"detail": {"status": "invalid_api_key", "message": "x"}}, "ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY."),
+            (401, {"detail": {"status": "invalid_api_key", "message": "x"}}, "ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY, then restart the worker "
+             "(Task Scheduler: End, then Run) and press Try again."),
             (404, {"detail": {"status": "x", "message": "y"}}, "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."),
             (400, {"detail": {"status": "voice_not_found", "message": "y"}}, "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."),
             (422, {"detail": {"status": "bad", "message": "m" * 300}}, "ElevenLabs refused the line: " + "m" * 200),

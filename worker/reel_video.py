@@ -9,8 +9,11 @@
 # the meaning sit between 35% and 65% of the height, the small @handle just under that band (above 75%).
 import concurrent.futures
 import os
+import queue
 import subprocess
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -40,7 +43,8 @@ HANDLE_TOP = 0.68                   # the handle row's top, as a fraction of the
 SHADOW = (0, 0, 0, 120)             # the cards' soft shadow
 THREADS = max(1, min(6, (os.cpu_count() or 2) - 2))
 LOOKAHEAD = 8
-ENCODE_WAIT = 600
+ENCODE_WAIT = 600                   # ffmpeg may take this long over one frame, and again to finish the file
+PIPE_QUEUE = 4                      # frames waiting for ffmpeg's stdin (the writer thread feeds them)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -80,8 +84,8 @@ def timeline(slides):
         start = end - TRANSITION
     total = segs[-1].end if segs else 0.0
     if total > MAX_SECONDS:
-        raise JobError("This reel would be %.1f seconds long, and a reel can be at most %d seconds. Use fewer names."
-                       % (total, int(MAX_SECONDS)))
+        raise JobError("This reel would be %.1f seconds long, and a reel can be at most %d seconds. Swap a long name for "
+                       "a shorter one." % (total, int(MAX_SECONDS)))
     return segs, total
 
 
@@ -275,7 +279,10 @@ def _tail(f):
 
 
 def encode(frames, audio_wav_path, out_mp4, fps=FPS):
-    """Pipes raw RGB frames (PIL images, 1080x1920) into ffmpeg with the audio; writes out_mp4 + ".part", then renames."""
+    """Pipes raw RGB frames (PIL images, 1080x1920) into ffmpeg with the audio; writes out_mp4 + ".part", then renames.
+    A helper thread writes the frames to ffmpeg's stdin through a small queue, so a stalled ffmpeg can't hang the worker
+    (and with it the cards): a write that takes over ENCODE_WAIT seconds kills ffmpeg. A write that failed is an error
+    even if ffmpeg then exits 0 (the video would be cut short). The .part is removed on every failure."""
     part = out_mp4 + ".part"
     cmd = [ffmpeg_exe(), "-y", "-nostdin", "-hide_banner", "-v", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", str(fps), "-i", "-", "-i", audio_wav_path,
@@ -286,40 +293,97 @@ def encode(frames, audio_wav_path, out_mp4, fps=FPS):
            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", part]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err, creationflags=_NO_WINDOW)
+        q = queue.Queue(maxsize=PIPE_QUEUE)
+        broken = threading.Event()
+        writing = [None]                 # when the write in progress started (None = not writing)
+
+        def writer():
+            while True:
+                buf = q.get()
+                if buf is None:
+                    break
+                writing[0] = time.monotonic()
+                try:
+                    proc.stdin.write(buf)
+                except (OSError, ValueError):  # BrokenPipeError, EINVAL on Windows, or killed: ffmpeg quit early
+                    broken.set()
+                    break
+                finally:
+                    writing[0] = None
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                pass
+
+        th = threading.Thread(target=writer, name="ffmpeg-stdin", daemon=True)
+        th.start()
+
+        def stalled():
+            started = writing[0]
+            return started is not None and time.monotonic() - started > ENCODE_WAIT
+
+        def put(item):
+            """True once queued; False when the writer stopped (ffmpeg quit). JobError when ffmpeg stopped taking frames."""
+            while True:
+                if broken.is_set() or not th.is_alive():
+                    return False
+                if stalled():
+                    raise JobError("ffmpeg couldn't make the video: it stopped taking frames for over %d seconds." % ENCODE_WAIT)
+                try:
+                    q.put(item, timeout=0.5)
+                    return True
+                except queue.Full:
+                    pass
+
         try:
             try:
                 for img in frames:
                     if img.size != (W, H):
                         raise JobError("A reel frame has the wrong size.")
-                    try:
-                        proc.stdin.write(img.convert("RGB").tobytes())
-                    except OSError:  # BrokenPipeError, or EINVAL on Windows: ffmpeg quit early, its message is below
+                    if not put(img.convert("RGB").tobytes()):
                         break
-                try:
-                    proc.stdin.close()
-                except OSError:
-                    pass
+                else:
+                    put(None)
             finally:
                 close = getattr(frames, "close", None)
                 if close:
                     close()  # stops any queued frame renders now
+            while th.is_alive():
+                if stalled():
+                    raise JobError("ffmpeg couldn't make the video: it stopped taking frames for over %d seconds." % ENCODE_WAIT)
+                th.join(timeout=0.5)
             try:
                 code = proc.wait(timeout=ENCODE_WAIT)
             except subprocess.TimeoutExpired:
                 raise JobError("ffmpeg took too long finishing the video.")
             if code != 0:
-                raise JobError("ffmpeg couldn't make the video: %s" % _tail(err))
+                raise JobError("ffmpeg couldn't make the video: %s" % (_tail(err) or "it stopped with code %s." % code))
+            if broken.is_set():
+                raise JobError("ffmpeg couldn't make the video: it stopped reading the frames early, so the video would be "
+                               "cut short.")
             os.replace(part, out_mp4)
         except BaseException:
-            try:
-                proc.stdin.close()
-            except Exception:
-                pass
             if proc.poll() is None:
-                proc.kill()
-            proc.wait()
+                proc.kill()             # a write blocked on the dead pipe fails now, and the writer thread ends
+            try:
+                q.put_nowait(None)      # a writer waiting for the next frame ends too
+            except queue.Full:
+                pass
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            th.join(timeout=5)
+            if not th.is_alive():   # (a writer still stuck in a write owns stdin; it closes it when the write fails)
+                try:
+                    proc.stdin.close()
+                except (OSError, ValueError):
+                    pass
             if os.path.exists(part):
-                os.remove(part)
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
             raise
 
 

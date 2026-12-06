@@ -11,6 +11,7 @@ import sys
 import time
 import urllib.parse
 
+import name_reels
 import photo_look
 import reel_mix
 import reel_music
@@ -95,7 +96,7 @@ def main(argv=None):
         raise Fail("The settings row is missing in the database.")
     settings = rows[0]
     style = text_style(settings)
-    handle = settings.get("handle") or "@uniquenames"
+    handle = name_reels.page_handle(settings)
     names = pick_names(supa, args.gender, letter, count)
     prompts = newest_prompts(supa)
     print("names: %s" % ", ".join(n["name"] for n in names))
@@ -133,7 +134,7 @@ def main(argv=None):
     segs, total = reel_video.timeline(slides)
     music = None
     if not missing:
-        music = reel_music.make_bed(comfy, total + 2, random.randrange(2 ** 32), MUSIC_TIMEOUT)
+        music = reel_music.make_bed(comfy, total + name_reels.MUSIC_SPARE, random.randrange(2 ** 32), MUSIC_TIMEOUT)
     phase("music")
 
     out_dir = os.path.join(default_output_root(), "Reels")

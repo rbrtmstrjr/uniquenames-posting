@@ -23,7 +23,8 @@ FFMPEG_TIMEOUT = 60
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 OUT_OF_CREDITS = "ElevenLabs: out of credits. Top up, then press Try again."
-KEY_REFUSED = "ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY."
+KEY_REFUSED = ("ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY, then restart the worker "
+               "(Task Scheduler: End, then Run) and press Try again.")
 VOICE_NOT_FOUND = "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."
 NOT_ANSWERING = "ElevenLabs is not answering. Try again later."
 

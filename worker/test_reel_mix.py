@@ -90,5 +90,33 @@ class MixTest(unittest.TestCase):
         self.assertAlmostEqual(read(out)[2] / RATE, 4.0, delta=1 / 30.0)
 
 
+class AudioSecondsTest(unittest.TestCase):
+    def flac(self, seconds, rate=48000):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([FFMPEG, "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=%d:duration=%s"
+                                % (rate, seconds), "-c:a", "flac", os.path.join(d, "m.flac")], capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(os.path.join(d, "m.flac"), "rb") as f:
+                return f.read()
+
+    def test_reads_the_streaminfo_of_a_real_flac(self):
+        self.assertAlmostEqual(rm.flac_seconds(self.flac(2.5)), 2.5, places=3)
+        self.assertAlmostEqual(rm.flac_seconds(self.flac(1.25, rate=44100)), 1.25, places=3)
+
+    def test_skips_an_id3_tag_in_front(self):
+        body = b"x" * 37
+        size = bytes([0, 0, 0, len(body)])
+        self.assertAlmostEqual(rm.flac_seconds(b"ID3\x04\x00\x00" + size + body + self.flac(3.0)), 3.0, places=3)
+
+    def test_not_a_flac_is_none(self):
+        for junk in (b"", b"flac", b"fLaC" + b"\x00" * 10, b"RIFF" + b"\x00" * 60):
+            self.assertIsNone(rm.flac_seconds(junk))
+
+    def test_audio_seconds_asks_ffmpeg_when_it_is_not_a_flac(self):
+        self.assertAlmostEqual(rm.audio_seconds(self.flac(2.0)), 2.0, places=3)
+        self.assertAlmostEqual(rm.audio_seconds(tone_wav(1.5)), 1.5, delta=0.05)
+        self.assertIsNone(rm.audio_seconds(b"not audio at all"))
+
+
 if __name__ == "__main__":
     unittest.main()
