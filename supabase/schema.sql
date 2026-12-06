@@ -1,5 +1,5 @@
 -- Unique Names posting: database. Paste the whole file into the Supabase SQL editor and run it once.
--- A project created before v2 runs supabase/migrations/002_v2.sql, 003_post_fonts.sql, 004_subject_age.sql, 005_reels.sql, 006_reel_voices.sql, 007_reel_themes.sql, 008_reel_playbook.sql, 009_captions.sql, 010_cta_card.sql, 011_az_series.sql, 012_two_styles.sql, 013_letter_posts.sql, 014_reel_formats.sql, 015_name_nest.sql, 016_swap_card_name.sql, 017_initials_posts.sql, 018_names_pdf.sql, 019_shop.sql, 020_one_claim.sql, 021_facebook_posting.sql, 022_autopilot.sql, 023_front_card.sql, 024_us_names_shop.sql then 025_remove_reels.sql instead (this file already includes them).
+-- A project created before v2 runs supabase/migrations/002_v2.sql, 003_post_fonts.sql, 004_subject_age.sql, 005_reels.sql, 006_reel_voices.sql, 007_reel_themes.sql, 008_reel_playbook.sql, 009_captions.sql, 010_cta_card.sql, 011_az_series.sql, 012_two_styles.sql, 013_letter_posts.sql, 014_reel_formats.sql, 015_name_nest.sql, 016_swap_card_name.sql, 017_initials_posts.sql, 018_names_pdf.sql, 019_shop.sql, 020_one_claim.sql, 021_facebook_posting.sql, 022_autopilot.sql, 023_front_card.sql, 024_us_names_shop.sql, 025_remove_reels.sql then 026_name_reels.sql instead (this file already includes them).
 -- Status 'pending' = an AI-suggested name/theme waiting for approval; nothing here ever plans it (only 'available').
 
 -- ---------------------------------------------------------------- tables
@@ -42,6 +42,11 @@ create table if not exists public.settings (
   autopilot_name_themes text not null default
     E'Unique and modern\nBiblical\nSoft and cool\nShort and sweet\nClassic and timeless\nNature-inspired\nRoyal and elegant\nStrong and brave\nHeavenly (stars, sky, light)',
   constraint settings_autopilot_name_themes_len check (char_length(autopilot_name_themes) <= 2000),
+  -- Name Reels (026): the ElevenLabs voice the reel lines are spoken with, and the voice sample the PC made for it
+  elevenlabs_voice_id text check (elevenlabs_voice_id is null or elevenlabs_voice_id ~ '^[A-Za-z0-9]{10,40}$'),
+  voice_sample_path text,
+  voice_sample_voice_id text,
+  voice_sample_claimed_at timestamptz,
   updated_at timestamptz not null default now(),
   check (min_images <= max_images)
 );
@@ -281,12 +286,55 @@ create index if not exists autopilot_items_run on public.autopilot_items (run_id
 alter table public.themes drop constraint if exists themes_preview_fk;
 alter table public.themes add constraint themes_preview_fk foreign key (preview_card_id) references public.cards (id) on delete set null;
 
+-- ---------------------------------------------------------------- name reels (026)
+create table if not exists public.name_reels (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  gender text not null check (gender in ('boy','girl')),
+  style text not null check (style in ('single','two-word')),
+  letter text check (letter is null or letter ~ '^[A-Z]$'),
+  name_theme text check (name_theme is null or char_length(name_theme) between 1 and 80),
+  title text not null check (char_length(title) between 1 and 120),          -- the hook title (shown and spoken)
+  follow_line text not null check (char_length(follow_line) between 1 and 120),
+  theme_id uuid references public.themes (id) on delete set null,           -- the photoshoot theme
+  subject_age text,
+  voice_id text,                                                             -- the ElevenLabs voice the lines are made with
+  status text not null default 'making' check (status in ('making','ready','attention')),
+  version int not null default 1,
+  claimed_at timestamptz, attempts int not null default 0, error text check (error is null or char_length(error) <= 300),
+  music_path text, music_seed bigint not null default (floor(random() * 2147483647))::bigint,
+  video_path text, video_seconds numeric(6,2), pc_path text,
+  caption text, caption_style text, hashtag_set text,
+  fb_video_id text, fb_permalink text,
+  fb_state text check (fb_state is null or fb_state in ('publishing','published','scheduled','failed','unsure')),
+  fb_scheduled_for timestamptz, fb_attempt_at timestamptz, fb_error text check (fb_error is null or char_length(fb_error) <= 500),
+  files_removed_at timestamptz                                               -- the storage copy was cleaned up (PC copy stays)
+);
+create table if not exists public.name_reel_slides (
+  id uuid primary key default gen_random_uuid(),
+  reel_id uuid not null references public.name_reels (id) on delete cascade,
+  position int not null check (position between 0 and 20),
+  kind text not null check (kind in ('hook','name','closing')),
+  name_id uuid references public.names (id) on delete set null,
+  name text, meaning text,                       -- shown on screen (name slides)
+  say_as text check (say_as is null or char_length(say_as) between 1 and 60),
+  spoken text not null check (char_length(spoken) between 1 and 200),
+  prompt text not null, seed bigint not null, shot text,
+  version int not null default 1,
+  photo_path text, voice_path text, voice_seconds numeric(6,2), voice_key text,
+  updated_at timestamptz not null default now(),
+  unique (reel_id, position)
+);
+alter table public.names add column if not exists name_reel_id uuid references public.name_reels (id) on delete set null;
+create index if not exists names_name_reel_id on public.names (name_reel_id);
+
 -- ---------------------------------------------------------------- updated_at
 create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
 begin new.updated_at := now(); return new; end $$;
 
 do $$ declare t text; begin
-  foreach t in array array['settings', 'worker_status', 'themes', 'posts', 'names', 'cards', 'shop_orders', 'autopilot_runs', 'autopilot_items'] loop
+  foreach t in array array['settings', 'worker_status', 'themes', 'posts', 'names', 'cards', 'shop_orders', 'autopilot_runs', 'autopilot_items', 'name_reels', 'name_reel_slides'] loop
     execute format('drop trigger if exists touch on public.%I', t);
     execute format('create trigger touch before update on public.%I for each row execute function public.touch_updated_at()', t);
   end loop;
@@ -823,21 +871,89 @@ begin
   return v_n;
 end $$;
 
--- ---------------------------------------------------------------- worker: one claim per poll (020, 022, 025)
--- claim_next_job: the worker's whole poll in one call (2.8.0; every request is a line in the project's logs). The
--- worker (2.11.0) calls it with all three arguments by name; p_music is no longer used (025).
---   1. p_requeue (the worker asks once a minute, not every poll): requeue_stuck_cards()
+-- One step per call (the worker asks only when no card is waiting). Answers null, or
+--   {"step": "sample", "voice_id": ...}                       the owner's voice sample is due
+--   {"step": "voice"|"photo"|"music"|"render", "reel": <the reel row>, "slides": [<slide rows>]}
+-- Slides: voice = the slides without a voice line (by position); photo = the lowest-position slide without a photo;
+-- music = none; render = all slides by position. A reel's next step is voice, then photo, then music, then render; a
+-- reel with nothing left is marked 'ready'. photo and music need ComfyUI (p_comfy_ok): such a reel waits (and the next
+-- reel is looked at) while ComfyUI is closed. A claim sets claimed_at and attempts + 1; requeue_stuck_name_reels()
+-- frees a claim that went quiet.
+create or replace function public.claim_next_name_reel_step(p_comfy_ok boolean) returns jsonb language plpgsql as $$
+declare
+  r public.name_reels; v_voice text; v_step text; v_slides jsonb;
+  v_comfy boolean := coalesce(p_comfy_ok, false);
+begin
+  -- 1. the voice sample: the chosen voice differs from the one the sample was made with (one claim per 5 minutes)
+  update public.settings set voice_sample_claimed_at = now()
+  where id = 1 and elevenlabs_voice_id is not null and voice_sample_voice_id is distinct from elevenlabs_voice_id
+    and (voice_sample_claimed_at is null or voice_sample_claimed_at < now() - interval '5 minutes')
+  returning elevenlabs_voice_id into v_voice;
+  if v_voice is not null then return jsonb_build_object('step', 'sample', 'voice_id', v_voice); end if;
+
+  -- 2. the reels, oldest first
+  for r in
+    select * from public.name_reels where status = 'making' and claimed_at is null
+    order by created_at, id for update skip locked
+  loop
+    if exists (select 1 from public.name_reel_slides where reel_id = r.id and voice_path is null) then v_step := 'voice';
+    elsif exists (select 1 from public.name_reel_slides where reel_id = r.id and photo_path is null) then v_step := 'photo';
+    elsif r.music_path is null then v_step := 'music';
+    elsif r.video_path is null then v_step := 'render';
+    else
+      update public.name_reels set status = 'ready' where id = r.id;
+      continue;
+    end if;
+    if v_step in ('photo', 'music') and not v_comfy then continue; end if;
+
+    update public.name_reels set claimed_at = now(), attempts = attempts + 1 where id = r.id returning * into r;
+    v_slides := case v_step
+      when 'voice' then (select coalesce(jsonb_agg(to_jsonb(s) order by s.position), '[]'::jsonb) from public.name_reel_slides s where s.reel_id = r.id and s.voice_path is null)
+      when 'photo' then (select coalesce(jsonb_agg(to_jsonb(s)), '[]'::jsonb) from (select * from public.name_reel_slides where reel_id = r.id and photo_path is null order by position limit 1) s)
+      when 'render' then (select coalesce(jsonb_agg(to_jsonb(s) order by s.position), '[]'::jsonb) from public.name_reel_slides s where s.reel_id = r.id)
+      else '[]'::jsonb end;
+    return jsonb_build_object('step', v_step, 'reel', to_jsonb(r), 'slides', v_slides);
+  end loop;
+  return null;
+end $$;
+
+-- A reel claimed more than 10 minutes ago and never saved is freed. After 3 claims it needs the owner (status
+-- 'attention'; the error is kept when the worker already wrote one). Answers how many reels it freed.
+create or replace function public.requeue_stuck_name_reels() returns int language plpgsql as $$
+declare v_n int;
+begin
+  with stuck as (
+    select id, status, attempts from public.name_reels
+    where claimed_at < now() - interval '10 minutes'
+    for update skip locked
+  )
+  update public.name_reels r set
+    claimed_at = null,
+    status = case when s.status = 'making' and s.attempts >= 3 then 'attention' else r.status end,
+    error = case when s.status = 'making' and s.attempts >= 3 then coalesce(r.error, 'Gave up after 3 tries. Press Try again.') else r.error end
+  from stuck s where r.id = s.id;
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+
+-- ---------------------------------------------------------------- worker: one claim per poll (020, 022, 025, 026)
+-- Same signature and grants as 025 (worker calls it with all three arguments by name; p_music is unused).
+--   1. p_requeue (the worker asks once a minute, not every poll): requeue_stuck_cards() and requeue_stuck_name_reels()
 --   2. a card: claim_next_card(p_restamp_only = ComfyUI closed): restamps first, then the oldest queued card
--- Answers {kind: 'card', job: claim_next_card's answer, autopilot}; with no card, {kind: 'none', autopilot: true} while
--- an Autopilot run is running or waiting (022: so the worker knows to knock on the website), else null.
+--   3. a reel step: claim_next_name_reel_step(ComfyUI open)
+-- Answers {kind: 'card', job: claim_next_card's answer, autopilot} or {kind: 'reel', job: claim_next_name_reel_step's
+-- answer, autopilot}; with nothing to do, {kind: 'none', autopilot: true} while an Autopilot run is running or waiting
+-- (so the worker knows to knock on the website), else null.
 create or replace function public.claim_next_job(p_comfy_ok boolean, p_music boolean, p_requeue boolean)
 returns jsonb language plpgsql as $$
-declare v_job jsonb; v_comfy boolean := coalesce(p_comfy_ok, false);
+declare v_job jsonb; v_reel jsonb; v_comfy boolean := coalesce(p_comfy_ok, false);
   v_ap boolean := exists (select 1 from public.autopilot_runs where status in ('running', 'waiting'));
 begin
-  if coalesce(p_requeue, false) then perform public.requeue_stuck_cards(); end if;
+  if coalesce(p_requeue, false) then perform public.requeue_stuck_cards(); perform public.requeue_stuck_name_reels(); end if;
   v_job := public.claim_next_card(not v_comfy);
   if v_job is not null then return jsonb_build_object('kind', 'card', 'job', v_job, 'autopilot', v_ap); end if;
+  v_reel := public.claim_next_name_reel_step(v_comfy);
+  if v_reel is not null then return jsonb_build_object('kind', 'reel', 'job', v_reel, 'autopilot', v_ap); end if;
   if v_ap then return jsonb_build_object('kind', 'none', 'autopilot', true); end if;
   return null;
 end $$;
@@ -1061,11 +1177,13 @@ alter table public.exports enable row level security;
 alter table public.shop_orders enable row level security;
 alter table public.autopilot_runs enable row level security;
 alter table public.autopilot_items enable row level security;
+alter table public.name_reels enable row level security;
+alter table public.name_reel_slides enable row level security;
 -- shop_secrets: RLS on and no policy at all (only the shop functions read it)
 alter table public.shop_secrets enable row level security;
 
 do $$ declare t text; begin
-  foreach t in array array['settings', 'themes', 'posts', 'names', 'cards', 'exports', 'shop_orders', 'autopilot_runs', 'autopilot_items'] loop
+  foreach t in array array['settings', 'themes', 'posts', 'names', 'cards', 'exports', 'shop_orders', 'autopilot_runs', 'autopilot_items', 'name_reels', 'name_reel_slides'] loop
     execute format('drop policy if exists owner_all on public.%I', t);
     execute format('create policy owner_all on public.%I for all to authenticated using (true) with check (true)', t);
   end loop;
@@ -1084,6 +1202,10 @@ revoke execute on function public.claim_next_card(boolean) from public, anon, au
 revoke execute on function public.requeue_stuck_cards() from public, anon, authenticated;
 grant execute on function public.claim_next_card(boolean) to service_role;
 grant execute on function public.requeue_stuck_cards() to service_role;
+revoke execute on function public.claim_next_name_reel_step(boolean) from public, anon, authenticated;
+revoke execute on function public.requeue_stuck_name_reels() from public, anon, authenticated;
+grant execute on function public.claim_next_name_reel_step(boolean) to service_role;
+grant execute on function public.requeue_stuck_name_reels() to service_role;
 revoke execute on function public.claim_next_job(boolean, boolean, boolean) from public, anon, authenticated;
 grant execute on function public.claim_next_job(boolean, boolean, boolean) to service_role;
 revoke execute on function public.create_post(jsonb) from public, anon;
@@ -1126,12 +1248,19 @@ drop policy if exists cards_read on storage.objects;
 create policy cards_read on storage.objects for select to authenticated using (bucket_id = 'cards');
 drop policy if exists cards_delete on storage.objects;
 create policy cards_delete on storage.objects for delete to authenticated using (bucket_id = 'cards');
+insert into storage.buckets (id, name, public) values ('name-reels', 'name-reels', false) on conflict (id) do nothing;
+drop policy if exists name_reels_read on storage.objects;
+create policy name_reels_read on storage.objects for select to authenticated using (bucket_id = 'name-reels');
+drop policy if exists name_reels_delete on storage.objects;
+create policy name_reels_delete on storage.objects for delete to authenticated using (bucket_id = 'name-reels');
 
 -- ---------------------------------------------------------------- realtime
 alter table public.cards replica identity full;
 alter table public.posts replica identity full;
+alter table public.name_reels replica identity full;
+alter table public.name_reel_slides replica identity full;
 do $$ declare t text; begin
-  foreach t in array array['cards', 'posts', 'worker_status', 'themes', 'names'] loop
+  foreach t in array array['cards', 'posts', 'worker_status', 'themes', 'names', 'name_reels', 'name_reel_slides'] loop
     begin execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null; end;
   end loop;

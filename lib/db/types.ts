@@ -35,6 +35,8 @@ export interface NameRow {
   meaning_category?: MeaningCategory | null;
   /** Autopilot (migration 022): why Autopilot skipped this name (status 'skip'). */
   autopilot_note?: string | null;
+  /** Name Reels (migration 026): the reel this name is listed on (a reel never changes `status`). */
+  name_reel_id?: string | null;
 }
 export interface ThemeRow {
   id: string; title: string; gender: Gender; backdrop: string; outfit: string; props: string; lighting: string; palette: string;
@@ -94,6 +96,9 @@ export interface SettingsRow {
   autopilot_name_themes?: string;
   /** Front card (migration 023; absent before it runs): a front card on every new post (default on). */
   cover_enabled?: boolean;
+  /** Name Reels (migration 026; absent before it runs): the ElevenLabs voice, and the voice sample the PC made for it. */
+  elevenlabs_voice_id?: string | null; voice_sample_path?: string | null;
+  voice_sample_voice_id?: string | null; voice_sample_claimed_at?: string | null;
 }
 export interface WorkerStatusRow {
   id: 1; last_seen: string | null; comfyui_ok: boolean; gpu: string | null; current_card_id: string | null;
@@ -103,6 +108,25 @@ export interface WorkerStatusRow {
 /** A names PDF made for a buyer (migration 018, Names > Past exports). The password is read only on demand. */
 export interface ExportLogRow {
   id: string; created_at: string; buyer: string; gender: "girl" | "boy" | "both"; name_count: number; file_name: string; pack: string;
+}
+
+/** Name Reels (migration 026): 9:16 slideshow reels of baby names, made by the PC worker. */
+export type NameReelStatus = "making" | "ready" | "attention";
+export type NameReelSlideKind = "hook" | "name" | "closing";
+export type NameReelFbState = "publishing" | "published" | "scheduled" | "failed" | "unsure";
+export interface NameReelRow {
+  id: string; created_at: string; updated_at: string; gender: Gender; style: NameStyle; letter: string | null; name_theme: string | null;
+  title: string; follow_line: string; theme_id: string | null; subject_age: string | null; voice_id: string | null;
+  status: NameReelStatus; version: number; claimed_at: string | null; attempts: number; error: string | null;
+  music_path: string | null; music_seed: number; video_path: string | null; video_seconds: number | null; pc_path: string | null;
+  caption: string | null; caption_style: string | null; hashtag_set: string | null;
+  fb_video_id: string | null; fb_permalink: string | null; fb_state: NameReelFbState | null;
+  fb_scheduled_for: string | null; fb_attempt_at: string | null; fb_error: string | null; files_removed_at: string | null;
+}
+export interface NameReelSlideRow {
+  id: string; reel_id: string; position: number; kind: NameReelSlideKind; name_id: string | null; name: string | null; meaning: string | null;
+  say_as: string | null; spoken: string; prompt: string; seed: number; shot: string | null; version: number;
+  photo_path: string | null; voice_path: string | null; voice_seconds: number | null; voice_key: string | null; updated_at: string;
 }
 
 /** Autopilot (migration 022). */

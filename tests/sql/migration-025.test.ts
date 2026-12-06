@@ -20,6 +20,8 @@ const NAMES = [
 const RAW = NAMES.map((m) => read("supabase", "migrations", m));
 const m025raw = read("supabase", "migrations", "025_remove_reels.sql");
 const m025 = stripSupabase(m025raw);
+const m026raw = read("supabase", "migrations", "026_name_reels.sql");
+const m026 = stripSupabase(m026raw);
 const SIG = "public.claim_next_job(boolean, boolean, boolean)";
 const REEL_TABLES = ["reel_scenes", "reels", "reel_themes", "reel_voices"];
 const REEL_FUNCTIONS = ["reel_next_step", "claim_next_reel_step", "claim_next_voice_sample", "claim_next_theme_preview", "requeue_stuck_reels"];
@@ -102,16 +104,21 @@ const appData = async (db: PGlite) => ({
   runs: await rows(db, `select days, status from autopilot_runs order by id`),
 });
 
-/** Every reel object a database could still hold, by name or inside a function body. */
+/** Every object 025 removes that a database could still hold, by its exact name (026 adds name_reels, name_reel_slides, ... which stay). */
+const OLD_TABLE_RE = "^(reels|reel_scenes|reel_themes|reel_voices)";
+const OLD_SETTINGS_COLUMNS = ["reel_max_images", "reel_voice_path", "reel_voice_id", "reel_speed", "reel_music", "reel_music_volume", "reel_theme_id", "reel_labels"];
+const OLD_FUNCTION_RE = "reel_next_step|claim_next_reel_step|claim_next_voice_sample|claim_next_theme_preview|requeue_stuck_reels";
 async function reelLeftovers(db: PGlite) {
   return {
-    relations: await rows(db, `select relname, relkind from pg_class where relnamespace = 'public'::regnamespace and relname ~* 'reel' order by 1`),
-    types: await rows(db, `select typname from pg_type where typnamespace = 'public'::regnamespace and typname ~* 'reel' order by 1`),
-    columns: await rows(db, `select table_name, column_name from information_schema.columns where table_schema = 'public' and column_name ~* 'reel' order by 1, 2`),
-    constraints: await rows(db, `select conname from pg_constraint where connamespace = 'public'::regnamespace and conname ~* 'reel' order by 1`),
+    relations: await rows(db, `select relname, relkind from pg_class where relnamespace = 'public'::regnamespace and relname ~ '${OLD_TABLE_RE}' order by 1`),
+    types: await rows(db, `select typname from pg_type where typnamespace = 'public'::regnamespace and typname ~ '${OLD_TABLE_RE}' order by 1`),
+    columns: await rows(db, `select table_name, column_name from information_schema.columns where table_schema = 'public'
+      and (table_name ~ '${OLD_TABLE_RE}' or column_name = any($1)) order by 1, 2`, [OLD_SETTINGS_COLUMNS]),
+    constraints: await rows(db, `select conname from pg_constraint where connamespace = 'public'::regnamespace
+      and (conname ~ '${OLD_TABLE_RE}' or conname like 'settings\_reel\_%') order by 1`),
     functions: await rows(db, `select p.oid::regprocedure::text f from pg_proc p where p.pronamespace = 'public'::regnamespace
-      and (p.proname ~* 'reel|voice_sample|theme_preview' or p.prosrc ~* 'reel|voice_sample|theme_preview') order by 1`),
-    triggers: await rows(db, `select tgname from pg_trigger where not tgisinternal and tgrelid::regclass::text ~* 'reel'`),
+      and (p.proname ~ '^(${OLD_FUNCTION_RE})$' or p.prosrc ~ '(${OLD_FUNCTION_RE})') order by 1`),
+    triggers: await rows(db, `select tgname from pg_trigger where not tgisinternal and tgrelid::regclass::text ~ '${OLD_TABLE_RE}'`),
   };
 }
 const NO_LEFTOVERS = { relations: [], types: [], columns: [], constraints: [], functions: [], triggers: [] };
@@ -176,8 +183,9 @@ describe("025_remove_reels.sql on the live database (v1 + 002..024)", () => {
   it("is also safe on a fresh schema.sql project (changes nothing)", async () => {
     const db = await freshDb();
     const before = await shape(db);
+    await db.exec(m025); // 025 puts the card-only claim_next_job back; 026 restores the reel branch (and changes nothing else)
     await db.exec(m025);
-    await db.exec(m025);
+    await db.exec(m026);
     expect(await shape(db)).toEqual(before);
   });
 });
@@ -286,21 +294,23 @@ describe("fresh schema.sql matches the live database + 025", () => {
   it("has the same tables, columns, constraints, indexes, triggers, functions and types", async () => {
     const live = await liveDb();
     await live.exec(m025);
+    await live.exec(m026);
     const want = await shape(live);
     expect(want.functions.map((f) => f.proname)).toContain("claim_next_job");
     expect(await reelLeftovers(await freshDb())).toEqual(NO_LEFTOVERS);
     expect(await shape(await freshDb())).toEqual(want);
   });
 
-  it("has the same policies, realtime tables, RLS and grants (with Supabase's blocks); a fresh project gets no reels bucket", async () => {
+  it("has the same policies, realtime tables, RLS and grants (with Supabase's blocks); a fresh project gets the name-reels bucket, not the old reels one", async () => {
     const live = await supabaseLiveDb();
     await live.exec(m025raw);
+    await live.exec(m026raw);
     const fresh = await supabaseFreshDb();
     expect(await supabaseShape(fresh)).toEqual(await supabaseShape(live));
-    expect(await rows(fresh, `select id from storage.buckets order by 1`)).toEqual([{ id: "cards" }]);
+    expect(await rows(fresh, `select id from storage.buckets order by 1`)).toEqual([{ id: "cards" }, { id: "name-reels" }]);
   });
 
   it("lists 025 in its header", () => {
-    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/024_us_names_shop\.sql then 025_remove_reels\.sql/);
+    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/025_remove_reels\.sql then 026_name_reels\.sql/);
   });
 });
