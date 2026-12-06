@@ -14,6 +14,10 @@ import { tagsInText, splitCaption } from "@/lib/captions/hashtags";
 import { withFirst, withoutId } from "@/lib/captions/history";
 import { nextSeed } from "./helpers";
 import { fail, requireOwner, type ActionResult } from "./result";
+import { UUID_RE } from "./helpers";
+import { FacebookError, facebookConfig, graphClient } from "@/lib/facebook/graph";
+import { NOT_CONNECTED, explain, type PublishResult } from "@/lib/facebook/publish";
+import { publishReel } from "@/lib/facebook/publish-reel";
 
 type SB = SupabaseClient;
 
@@ -252,4 +256,45 @@ export async function rewriteReelCaptionAction(reelId: string): Promise<ActionRe
   if (!data?.length) return fail(NOT_FOUND);
   revalidatePath("/reels");
   return { ok: true, caption: made.caption };
+}
+
+/** Post a reel to Facebook now, or schedule it. The logic is in lib/facebook/publish-reel.ts (it saves the caption first). */
+export async function publishReelAction(reelId: string, input: {
+  caption: string;
+  /** ISO time to schedule at (Facebook holds the reel until then); absent = post now. */
+  scheduledAt?: string | null;
+  /** The owner checked the Page after an "unsure" and chose Retry anyway. */
+  retryUnsure?: boolean;
+}): Promise<PublishResult> {
+  await requireOwner();
+  const result = await publishReel(await createClient(), reelId, input);
+  revalidatePath("/reels");
+  return result;
+}
+
+/** Cancel a scheduled reel: Facebook deletes it, and the reel here is editable again. */
+export async function cancelReelScheduleAction(reelId: string): Promise<ActionResult> {
+  await requireOwner();
+  if (!UUID_RE.test(reelId ?? "")) return fail(NOT_FOUND);
+  const cfg = facebookConfig();
+  if (!cfg) return fail(NOT_CONNECTED);
+  const sb = await createClient();
+  const { data, error } = await sb.from("name_reels").select("*").eq("id", reelId).maybeSingle();
+  if (error) return fail(error.message);
+  const reel = data as NameReelRow | null;
+  if (!reel) return fail(NOT_FOUND);
+  if (reel.fb_state !== "scheduled" || !reel.fb_video_id) return fail("This reel is not scheduled on Facebook.");
+  try {
+    await graphClient(cfg).deleteVideo(reel.fb_video_id);
+  } catch (e) {
+    // Facebook no longer has it (deleted on the Page already): the schedule is gone, so clear it here too.
+    const gone = e instanceof FacebookError && e.kind === "other" && (e.code === 100 || e.code === 803) && /does not exist|cannot be loaded|unknown/i.test(e.message);
+    if (!gone) return fail(e instanceof FacebookError && e.kind === "other" ? `Facebook could not cancel it: ${e.message} It may already be posted; check your Page.` : explain(e, "Nothing was cancelled."));
+  }
+  const { error: saveError } = await sb.from("name_reels").update({
+    fb_video_id: null, fb_permalink: null, fb_state: null, fb_scheduled_for: null, fb_error: null,
+  }).eq("id", reelId);
+  if (saveError) return fail(`Cancelled on Facebook, but the app could not record it: ${saveError.message}`);
+  revalidatePath("/reels");
+  return { ok: true };
 }

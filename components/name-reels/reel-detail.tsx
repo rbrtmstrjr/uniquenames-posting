@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, RotateCcw, Sparkles, Trash2 } from "lucide-react";
@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/shadcn/textarea";
 import { ReelProgress } from "./reel-progress";
 import { ReelStatusChip } from "./reel-list";
 import { SlideRow } from "./slide-row";
+import { ReelFacebookPanel } from "./reel-facebook-panel";
 import { createClient } from "@/lib/supabase/client";
 import { useRealtimeRows } from "@/lib/realtime/use-table";
 import { useSignedUrls } from "@/lib/realtime/signed-urls";
@@ -23,8 +24,9 @@ import { canDeleteReel, onFacebook, reelChip, reelProgress } from "@/lib/name-re
 const byPosition = (a: NameReelSlideRow, b: NameReelSlideRow) => a.position - b.position;
 
 /** The reel's caption: saved when the box loses focus or Save is pressed; Rewrite asks for a new one. Stays editable on Facebook. */
-function ReelCaption({ reelId, initial }: { reelId: string; initial: string }) {
+function ReelCaption({ reelId, initial, onText }: { reelId: string; initial: string; onText: (text: string) => void }) {
   const [text, setText] = useState(initial);
+  useEffect(() => onText(text), [text, onText]);
   const [saved, setSaved] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [rewriting, setRewriting] = useState(false);
@@ -74,16 +76,18 @@ function ReelCaption({ reelId, initial }: { reelId: string; initial: string }) {
 
 const dateOf = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric" }).format(new Date(iso));
 
-export function ReelDetail({ reel: initialReel, initialSlides }: { reel: NameReelRow; initialSlides: NameReelSlideRow[] }) {
+export function ReelDetail({ reel: initialReel, initialSlides, facebookConnected = false }: { reel: NameReelRow; initialSlides: NameReelSlideRow[]; facebookConnected?: boolean }) {
   const router = useRouter();
   const initialReels = useMemo(() => [initialReel], [initialReel]);
-  const [reels] = useRealtimeRows<NameReelRow>("name_reels", initialReels, { key: `reel-${initialReel.id}`, filter: `id=eq.${initialReel.id}` });
+  const [reels, setReels] = useRealtimeRows<NameReelRow>("name_reels", initialReels, { key: `reel-${initialReel.id}`, filter: `id=eq.${initialReel.id}` });
   const refetchSlides = useCallback(async () => {
     const { data, error } = await createClient().from("name_reel_slides").select("*").eq("reel_id", initialReel.id);
     return error ? null : ((data ?? []) as NameReelSlideRow[]);
   }, [initialReel.id]);
   const [slides] = useRealtimeRows<NameReelSlideRow>("name_reel_slides", initialSlides, { key: `reel-slides-${initialReel.id}`, filter: `reel_id=eq.${initialReel.id}`, sort: byPosition, refetch: refetchSlides });
   const reel = reels[0] ?? initialReel;
+  const patchReel = useCallback((p: Partial<NameReelRow>) => setReels((prev) => prev.map((x) => (x.id === initialReel.id ? { ...x, ...p } : x))), [setReels, initialReel.id]);
+  const [captionDraft, setCaptionDraft] = useState(initialReel.caption ?? "");
   const now = useNow(30_000);
   const urlFor = useSignedUrls([...slides.map((s) => s.photo_path), reel.video_path], "name-reels");
   const progress = reelProgress(reel, slides);
@@ -154,8 +158,8 @@ export function ReelDetail({ reel: initialReel, initialSlides }: { reel: NameRee
           </Panel>
           <Panel title="Facebook">
             <div className="space-y-4">
-              {/* The Facebook panel (Post now / Schedule) goes here. */}
-              <ReelCaption reelId={reel.id} initial={reel.caption ?? ""} />
+              <ReelFacebookPanel reel={reel} caption={captionDraft} connected={facebookConnected} onPatch={patchReel} />
+              <ReelCaption reelId={reel.id} initial={reel.caption ?? ""} onText={setCaptionDraft} />
             </div>
           </Panel>
           {canDeleteReel(reel) && (

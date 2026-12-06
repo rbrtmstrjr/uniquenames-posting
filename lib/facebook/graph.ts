@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 // on in the Meta app). Posting only: no comments, likes or any other activity.
 export const GRAPH_VERSION = "v26.0";
 const BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
+const UPLOAD_BASE = `https://rupload.facebook.com/video-upload/${GRAPH_VERSION}`;
 
 export interface FacebookConfig { pageId: string; token: string; appSecret: string }
 
@@ -55,6 +56,10 @@ export function graphClient(cfg: FacebookConfig, fetchImpl: typeof fetch = fetch
     } catch (e) {
       throw new FacebookError(`Facebook did not answer (${(e as Error).name === "TimeoutError" || (e as Error).name === "AbortError" ? "timed out" : (e as Error).message}).`, "network");
     }
+    return answer(res);
+  }
+
+  async function answer(res: Response) {
     const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: number; error_subcode?: number } } & Record<string, unknown> | null;
     if (!res.ok || body?.error) {
       const e = body?.error ?? {};
@@ -90,6 +95,39 @@ export function graphClient(cfg: FacebookConfig, fetchImpl: typeof fetch = fetch
     },
     async deletePost(postId: string): Promise<void> {
       await call("DELETE", `/${postId}`);
+    },
+    /** Name Reels: step 1 of 3. Facebook makes an empty reel and says where to send the video. */
+    async startReel(): Promise<{ videoId: string; uploadUrl: string }> {
+      const r = await call("POST", `/${cfg.pageId}/video_reels`, { upload_phase: "start" });
+      if (typeof r.video_id !== "string" || !r.video_id) throw new FacebookError("Facebook did not return a reel id.", "other");
+      return { videoId: r.video_id, uploadUrl: typeof r.upload_url === "string" ? r.upload_url : "" };
+    },
+    /** Name Reels: step 2 of 3. Facebook fetches the video itself from a signed link (nothing is uploaded from here). */
+    async uploadReelFromUrl(videoId: string, fileUrl: string): Promise<void> {
+      let res: Response;
+      try {
+        res = await fetchImpl(`${UPLOAD_BASE}/${videoId}`, {
+          method: "POST", signal: AbortSignal.timeout(timeoutMs),
+          headers: { Authorization: `OAuth ${cfg.token}`, file_url: fileUrl },
+        });
+      } catch (e) {
+        throw new FacebookError(`Facebook did not answer (${(e as Error).name === "TimeoutError" || (e as Error).name === "AbortError" ? "timed out" : (e as Error).message}).`, "network");
+      }
+      const body = await answer(res);
+      if (body.success !== true) throw new FacebookError("Facebook did not take the video.", "other");
+    },
+    /** Name Reels: step 3 of 3. Publish the reel now, or have Facebook hold it until `scheduledAt`. */
+    async finishReel(o: { videoId: string; description: string; scheduledAt?: Date }): Promise<void> {
+      const params: Record<string, string> = {
+        upload_phase: "finish", video_id: o.videoId, description: o.description,
+        video_state: o.scheduledAt ? "SCHEDULED" : "PUBLISHED",
+      };
+      if (o.scheduledAt) params.scheduled_publish_time = String(Math.floor(o.scheduledAt.getTime() / 1000));
+      await call("POST", `/${cfg.pageId}/video_reels`, params);
+    },
+    /** Cancel a scheduled reel. */
+    async deleteVideo(videoId: string): Promise<void> {
+      await call("DELETE", `/${videoId}`);
     },
   };
 }

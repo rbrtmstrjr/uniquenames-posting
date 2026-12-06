@@ -19,6 +19,8 @@ const A = vi.hoisted(() => ({
   swapReelNameAction: vi.fn(async (_id: string) => ({ ok: true as const })),
   remakeReelPhotoAction: vi.fn(async (_id: string) => ({ ok: true as const })),
   saveReelCaptionAction: vi.fn(async (_id: string, _c: string) => ({ ok: true as const })),
+  publishReelAction: vi.fn(async (_id: string, _i: unknown) => ({ ok: true as const, state: "published" as const, permalink: null, scheduledFor: null })),
+  cancelReelScheduleAction: vi.fn(async (_id: string) => ({ ok: true as const })),
   rewriteReelCaptionAction: vi.fn(async (_id: string) => ({ ok: true as const, caption: "A new caption. #x" })),
 }));
 vi.mock("@/lib/actions/name-reels", () => A);
