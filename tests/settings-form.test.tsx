@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TEXT_SETTINGS_DEFAULTS, type SettingsRow } from "@/lib/db/types";
 import { polyfillRadix } from "./helpers/radix-jsdom";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh }) }));
+vi.mock("@/lib/realtime/signed-urls", () => ({ useSignedUrls: () => (p?: string | null) => (p ? `https://signed.example/${p}` : undefined) }));
 vi.mock("@/components/shell/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: vi.fn() } }) }));
 const { callAction, saveSettingsAction } = vi.hoisted(() => ({
@@ -108,10 +110,10 @@ describe("SettingsForm (shadcn controls)", () => {
     expect(callAction).toHaveBeenCalledTimes(1);
   });
 
-  it("no Reels sections; a database before 025 (reel columns still there) never gets them sent on Save", async () => {
+  it("none of the old Reels sections (the Reels panel is the new voice one); a database before 025 (reel columns still there) never gets them sent on Save", async () => {
     const before025 = { ...initial, reel_max_images: 20, reel_voice_id: "gacrux", reel_speed: 1.05, reel_music: true, reel_music_volume: 18, reel_theme_id: "crayon", reel_labels: true } as SettingsRow;
     render(<SettingsForm initial={before025} />);
-    expect(screen.queryByText(/reel/i)).toBeNull();
+    expect(screen.queryByText(/images per reel|step labels|reel speed|reel music/i)).toBeNull();
     expect(screen.queryByRole("slider", { name: "Images per reel" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "On-screen step labels" })).toBeNull();
     expect(screen.getAllByRole("slider").map((s) => s.getAttribute("aria-label"))).toEqual(["Fewest cards (Auto)", "Most cards (Auto)", "Name size", "Meaning size", "Watermark size"]);
@@ -208,5 +210,63 @@ describe("SettingsForm: front card", () => {
     fireEvent.click(screen.getByRole("switch", { name: /Add a front card to every post/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(await captured()).toMatchObject({ cover_enabled: false });
+  });
+});
+
+
+describe("SettingsForm: Reels voice", () => {
+  const VOICE = "AbCdEf1234567890";
+  const box = () => screen.getByRole("textbox", { name: "ElevenLabs voice ID" }) as HTMLInputElement;
+  const save = () => screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement;
+
+  it("has the voice ID box, the voice library link and the key note", () => {
+    render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: null }} />);
+    expect(box().value).toBe("");
+    expect(screen.getByRole("link", { name: /voice library/ }).getAttribute("href")).toBe("https://elevenlabs.io/app/voice-library");
+    expect(screen.getByText("Your ElevenLabs key goes in worker.env on your PC, never here.")).toBeTruthy();
+  });
+
+  it("checks the voice ID (10 to 40 letters and numbers) and blocks Save until it is right", () => {
+    render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: null }} />);
+    fireEvent.change(box(), { target: { value: "short" } });
+    expect(screen.getAllByText(/The voice ID is 10 to 40 letters and numbers/).length).toBeGreaterThan(0);
+    expect(save().disabled).toBe(true);
+    fireEvent.change(box(), { target: { value: "has space 123456" } });
+    expect(save().disabled).toBe(true);
+    fireEvent.change(box(), { target: { value: VOICE } });
+    expect(screen.queryByText(/The voice ID is 10 to 40/)).toBeNull();
+    expect(save().disabled).toBe(false);
+  });
+
+  it("Save sends elevenlabs_voice_id", async () => {
+    render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: null }} />);
+    fireEvent.change(box(), { target: { value: VOICE } });
+    fireEvent.click(save());
+    expect(await captured()).toMatchObject({ elevenlabs_voice_id: VOICE });
+  });
+
+  it("before 026: disabled, with the migration to run; never sent", async () => {
+    render(<SettingsForm initial={initial} />);
+    expect(box().disabled).toBe(true);
+    expect(screen.getByText(/026_name_reels\.sql/)).toBeTruthy();
+    fireEvent.click(save());
+    expect(await captured()).not.toHaveProperty("elevenlabs_voice_id");
+  });
+
+  it("Play sample plays the signed sample once it is for the saved voice", () => {
+    const { container } = render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: VOICE, voice_sample_path: "samples/s.mp3", voice_sample_voice_id: VOICE }} />);
+    expect((screen.getByRole("button", { name: "Play sample" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(container.querySelector("audio")!.getAttribute("src")).toBe("https://signed.example/samples/s.mp3");
+    expect(screen.queryByText(/Your PC is making a sample/)).toBeNull();
+  });
+
+  it("while the sample is for another voice (or none), it says the PC is making one", () => {
+    const { rerender } = render(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: VOICE, voice_sample_path: "samples/old.mp3", voice_sample_voice_id: "OtherVoice123456" }} />);
+    expect(screen.getByText("Your PC is making a sample… (it needs the worker running)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Play sample" })).toBeNull();
+    rerender(<SettingsForm initial={{ ...initial, elevenlabs_voice_id: VOICE, voice_sample_path: null, voice_sample_voice_id: null }} />);
+    expect(screen.getByText(/Your PC is making a sample/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(refresh).toHaveBeenCalled();
   });
 });

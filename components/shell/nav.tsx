@@ -2,14 +2,15 @@
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { Bot, CalendarHeart, Images, Type, Palette, Settings, ShoppingBag } from "lucide-react";
+import { Bot, CalendarHeart, Clapperboard, Images, Type, Palette, Settings, ShoppingBag } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
-// Phones keep 4 tabs (Today, Posts, Names, More): Themes, Orders and Autopilot stay off the bar and are
+// Phones keep 5 tabs (Today, Posts, Reels, Names, More): Themes, Orders and Autopilot stay off the bar and are
 // reached from "More" (Settings shows their links on phones); Themes also from Today's "Manage themes".
 export const NAV = [
   { href: "/", label: "Today", short: "Today", icon: CalendarHeart, phone: true },
   { href: "/posts", label: "Posts", short: "Posts", icon: Images, phone: true },
+  { href: "/reels", label: "Reels", short: "Reels", icon: Clapperboard, phone: true },
   { href: "/names", label: "Names", short: "Names", icon: Type, phone: true },
   { href: "/autopilot", label: "Autopilot", short: "Auto", icon: Bot, phone: false },
   { href: "/themes", label: "Themes", short: "Themes", icon: Palette, phone: false },
@@ -55,7 +56,7 @@ export function BottomTabs() {
   const { path, onNavigate } = useActivePath();
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {PHONE_NAV.map(({ href, short, icon: Icon }) => (
           <li key={href}>
             <Link href={href} onClick={(e) => onNavigate(e, href)} aria-current={isPhoneActive(path, href) ? "page" : undefined}

@@ -5,6 +5,7 @@ import { SIZE_RANGES } from "@/lib/text/layout";
 import { fontsOf } from "@/lib/fonts/post-fonts";
 import { ALWAYS_MAX, POOL_MAX, POOL_MIN, validateTagList } from "@/lib/captions/hashtags";
 import { validateCtaMessages } from "@/lib/cta/messages";
+import { VOICE_ID_RE } from "@/lib/name-reels/plan";
 
 export interface ThemeInput { title: string; gender: Gender; backdrop: string; outfit: string; props: string; lighting: string; palette: string }
 /** The card text settings (columns added by migration 002). */
@@ -18,7 +19,16 @@ export interface SettingsInput extends TextSettings { caption_template: string;
   /** Closing card (migration 010): on/off and its messages, one per line. Optional: only sent once the database has them. */
   cta_enabled?: boolean; cta_messages?: string;
   /** Front card (migration 023): on/off. Optional: only sent once the database has it. */
-  cover_enabled?: boolean }
+  cover_enabled?: boolean;
+  /** Name Reels (migration 026): the ElevenLabs voice ID (blank clears it). Optional: only sent once the database has it. */
+  elevenlabs_voice_id?: string | null }
+
+/** Why an ElevenLabs voice ID can't be saved, or null (blank is fine: it clears the voice). */
+export function voiceIdProblem(id: string | null | undefined): string | null {
+  const t = (id ?? "").trim();
+  if (!t) return null;
+  return VOICE_ID_RE.test(t) ? null : "The voice ID is 10 to 40 letters and numbers, with no spaces.";
+}
 
 const SIZE_LABEL = { title: "Name", meaning: "Meaning", mark: "Watermark" } as const;
 
@@ -72,6 +82,10 @@ export function validateSettings(s: SettingsInput): string | null {
   }
   if (s.cta_enabled !== undefined && typeof s.cta_enabled !== "boolean") return "Turn the closing card on or off.";
   if (s.cover_enabled !== undefined && typeof s.cover_enabled !== "boolean") return "Turn the front card on or off.";
+  if (s.elevenlabs_voice_id !== undefined && s.elevenlabs_voice_id !== null) {
+    const bad = typeof s.elevenlabs_voice_id === "string" ? voiceIdProblem(s.elevenlabs_voice_id) : "Bad voice ID.";
+    if (bad) return bad;
+  }
   if (s.cta_messages !== undefined) {
     const bad = typeof s.cta_messages === "string" ? validateCtaMessages(s.cta_messages) : "Bad closing card messages.";
     if (bad) return bad;

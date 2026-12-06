@@ -17,6 +17,12 @@ export interface ReelSlidePlan {
   spoken: string; prompt: string; seed: number; shot: string | null;
 }
 
+/** What the form says when no ElevenLabs voice is saved (also used by the create action). */
+export const NO_VOICE = "Pick a voice in Settings > Reels first.";
+
+/** The ElevenLabs voice ID the owner may save (the database checks the same). */
+export const VOICE_ID_RE = /^[A-Za-z0-9]{10,40}$/;
+
 /** The longest spoken line the database takes (name_reel_slides.spoken). */
 export const SPOKEN_MAX = 200;
 

@@ -10,7 +10,7 @@ import { activePack } from "@/packs";
 import { isLetter } from "@/lib/series/letter";
 import { reelCaption } from "./caption";
 import { reelNamesDeps } from "./names";
-import { REEL_NAMES, spokenFor, type ReelSlidePlan } from "./plan";
+import { NO_VOICE, REEL_NAMES, spokenFor, type ReelSlidePlan } from "./plan";
 import { reelPrompts } from "./prompts";
 
 export interface CreateReelInput {
@@ -27,7 +27,7 @@ export interface CreateReelInput {
 
 /** How long the names step may run (suggestions and checks take minutes; the action has up to 300 s). */
 export const NAMES_DEADLINE_MS = 240_000;
-export const NO_VOICE = "Pick a voice in Settings > Reels first.";
+export { NO_VOICE };
 const NAME_THEME_MAX = 80;
 
 /** The names step's hold text, worded for a reel (it is written for a post). */
