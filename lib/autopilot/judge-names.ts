@@ -8,7 +8,8 @@ import { judgeJson, type JudgeResult, type Usage } from "./claude-judge";
 // choosing her own baby's name would. "good" = a parent would happily choose it (a saved name that is not good gets skipped); "fits" = right for
 // THIS post (the letter or the name theme, and not too close to another name in the list).
 
-export type NameTarget = { kind: "letter"; letter: string } | { kind: "theme"; title: string; hint: string | null };
+/** `any`: no letter and no theme (only Name Reels make such a list; Autopilot always has one of the two). */
+export type NameTarget = { kind: "letter"; letter: string } | { kind: "theme"; title: string; hint: string | null } | { kind: "any" };
 /** `meaning_wrong`: the meaning we have is wrong (not just worded differently); only then is a saved name's meaning replaced. */
 /** `appeal`: how much a parent would love to choose it, 1 to 10 from the judge (0 = not judged, or no meaning). */
 export interface NameVerdict { name: string; good: boolean; fits: boolean; reason: string; meaning: string; meaning_wrong: boolean; appeal: number }
@@ -55,7 +56,9 @@ export const JUDGE_NAMES_AT_ONCE = 60;
 export function namesJudgePrompt(i: { gender: Gender; target: NameTarget; names: { name: string; meaning: string }[] }): string {
   const fit = i.target.kind === "letter"
     ? `Every name must start with the letter ${i.target.letter}.`
-    : `Every name must truly be a "${i.target.title}" name${i.target.hint ? ` (${i.target.hint})` : ""}.`;
+    : i.target.kind === "theme"
+      ? `Every name must truly be a "${i.target.title}" name${i.target.hint ? ` (${i.target.hint})` : ""}.`
+      : "This post has no letter and no theme: any good, real, usable baby name fits it.";
   return [`Baby ${i.gender} names for one post. ${fit}`, "Names (name: the meaning we have):", ...i.names.map((n) => `- ${n.name}: ${n.meaning}`)].join("\n");
 }
 

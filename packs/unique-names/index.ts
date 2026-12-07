@@ -2,6 +2,7 @@ import type { NichePack } from "../types";
 import { UNIQUE_NAMES_CAPTIONS } from "./captions";
 import { UNIQUE_NAMES_CARDS } from "./cards";
 import { UNIQUE_NAMES_PDF } from "./pdf";
+import { UNIQUE_NAMES_REELS } from "./reels";
 import { UNIQUE_NAMES_SHARED } from "./shared";
 import { UNIQUE_NAMES_SHOP } from "./shop";
 import { UNIQUE_NAMES_SUGGEST } from "./suggest";
@@ -14,4 +15,5 @@ export const UNIQUE_NAMES: NichePack = {
   suggest: UNIQUE_NAMES_SUGGEST,
   pdf: UNIQUE_NAMES_PDF,
   shop: UNIQUE_NAMES_SHOP,
+  reels: UNIQUE_NAMES_REELS,
 };

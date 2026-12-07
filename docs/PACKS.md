@@ -43,6 +43,13 @@ always-tags and the pool (null), closing-card messages (empty), and the watermar
 
 The PC worker reads its own page settings (`worker/pages/<id>.env`); its pack id must match `NICHE`.
 
+## Name Reels texts (`reels`)
+
+Every pack has a `reels` block (`packs/types.ts`, `PackReels`) for the Name Reels: `hookTitle` (the first slide's title, for
+example "Unique baby girl names that start with S"), `nameLine` (what the voice says for each name, for example "Sienna. It
+means orange-red.") and `followLines` (short closing lines, one picked per reel). It is not client-safe, so only server code
+reads it through `activePack()`. Unique Names and Name Nest each have their own wording.
+
 ## Adding a pack
 
 1. Copy `packs/unique-names/` to `packs/<id>/`. Rename the exports and rewrite every value for the new page. Keep the

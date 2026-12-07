@@ -20,6 +20,7 @@ import { TEXT_SETTING_KEYS, type TextSettings } from "@/lib/actions/validate";
 import { CardTextSettings, type PreviewSample } from "./card-text";
 import { CTA_MAX_LINES, CTA_MESSAGES_DEFAULT } from "@/lib/cta/messages";
 import { brand } from "@/packs/shared";
+import { ReelVoice } from "./reel-voice";
 
 // Card counts are picked on sliders, so a value is always a whole number in range;
 // validateSettings still rejects "fewest" above "most" with a clear message.
@@ -53,6 +54,10 @@ const ctaOf = (row: Partial<SettingsRow>): { cta_enabled?: boolean; cta_messages
 const coverOf = (row: Partial<SettingsRow>): { cover_enabled?: boolean } =>
   row.cover_enabled === undefined ? {} : { cover_enabled: row.cover_enabled };
 
+/** The Reels voice; absent until migration 026 runs (the form then shows the panel disabled and never sends it). */
+const voiceOf = (row: Partial<SettingsRow>): { elevenlabs_voice_id?: string } =>
+  row.elevenlabs_voice_id === undefined ? {} : { elevenlabs_voice_id: row.elevenlabs_voice_id ?? "" };
+
 export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, frontCard = false }: {
   initial: SettingsRow; sample?: PreviewSample;
   /** The page's pack makes front cards (Unique Names; Name Nest does not). */
@@ -67,9 +72,12 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, frontCard = fal
     // undefined until migration 010 runs: not sent then.
     ...ctaOf(initial),
     // undefined until migration 023 runs: not sent then.
-    ...coverOf(initial) });
+    ...coverOf(initial),
+    // undefined until migration 026 runs: not sent then.
+    ...voiceOf(initial) });
   const has010 = s.cta_enabled !== undefined;
   const has023 = s.cover_enabled !== undefined;
+  const has026 = s.elevenlabs_voice_id !== undefined;
   const has009 = s.hashtag_pool !== undefined;
   // Before 009 posts use the default always-tag + the pool made from the old hashtags field.
   const always = s.hashtags_always ?? HASHTAGS_ALWAYS_DEFAULT;
@@ -160,6 +168,9 @@ export function SettingsForm({ initial, sample = DEFAULT_SAMPLE, frontCard = fal
             ? "Each post gets a different message: the one used longest ago, never the same as the post before."
             : "The closing card needs the database update first (run supabase/migrations/010_cta_card.sql)."}</p>
         </div>
+      </Panel>
+      <Panel title="Reels">
+        <ReelVoice value={s.elevenlabs_voice_id ?? ""} onChange={(v) => setS({ ...s, elevenlabs_voice_id: v })} available={has026} saved={initial} />
       </Panel>
       <Panel title="Card text">
         <CardTextSettings value={textOf(s)} onChange={(t) => setS({ ...s, ...t })} sample={sample}

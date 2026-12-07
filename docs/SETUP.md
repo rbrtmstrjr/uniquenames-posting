@@ -246,6 +246,33 @@ Cautions:
 - `AI_SCRIPT_MODEL` and `AI_SCRIPT_EFFORT` are not used any more (they were for reel scripts). You can delete them. Keep `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` and `AI_PROVIDER` (captions, names and Autopilot).
 - In a worker pages file (`worker/pages/*.env`), the `REELS_OUTPUT` and `PREVIEW_*` keys are not used any more. An old file that still has them loads fine.
 
+## Name Reels (2026-12-06)
+Name Reels are 9:16 slideshow reels of baby names. Your PC makes them: ElevenLabs reads the names, ComfyUI makes the photos and the music (ACE-Step), and the worker joins it all into one video. You post or schedule them from the **Reels** page. Needs migration `026_name_reels.sql`, worker 2.12.0 and an ElevenLabs paid plan.
+A reel never changes a name's status, so posts ignore reels. Reels only take the PC when no card is waiting, so posts are never delayed.
+Do these in order:
+1. Push to GitHub so Vercel redeploys the website.
+2. ElevenLabs: get a paid plan (Starter or above). Make an API key. In `worker/worker.env` add the line `ELEVENLABS_API_KEY=` and paste your key after it. The key lives only on your PC, never in the website.
+3. **Stop** the worker: Task Scheduler, **End** "Unique Names card worker".
+4. Supabase **SQL Editor**: paste and run `supabase/migrations/026_name_reels.sql`. It needs `025` first and says so if you skipped it.
+5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.0.
+6. ComfyUI: these four ACE-Step 1.5 files must be in its models folder (the music step names the missing one): `acestep_v1.5_turbo.safetensors`, `qwen_0.6b_ace15.safetensors`, `qwen_1.7b_ace15.safetensors` and `ace_1.5_vae.safetensors`.
+7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**. If it says your PC couldn't make a sample, fix what it says, then press **Try again** there.
+8. **Reels** > **New reel**.
+
+Optional first check (a sample reel): with the key added and ComfyUI open, open a terminal in the `worker` folder and run `python reel_look_test.py --env worker.env --voice <your voice ID>`. The MP4 lands in `OneDrive\Pictures\Unique Names\Reels`. Nothing is posted and the database is only read.
+
+Posting a reel:
+- Open the reel and use **Post now**, or **Schedule** and pick a date and time (the same window as posts). A scheduled reel stays on Facebook, so the PC and the app can be off.
+- Scheduling reels has not been tried on your Page yet. Your first **Schedule** is the live check. If Facebook refuses it, the panel shows Facebook's message, and **Post now** still works.
+- If a reel stops with a plain message (for example "out of credits" or "no voice"), fix it, then press **Try again**. After you change `worker/worker.env`, restart the worker first (Task Scheduler: **End**, then **Run**): it reads the key only when it starts.
+
+Cautions:
+- Costs: about 400 ElevenLabs credits per reel. The Claude name check costs a few cents.
+- Facebook allows 30 reels a day.
+- The reel's files in the `name-reels` storage bucket (video, music, voice, photos except the hook photo) are removed 2 days after the reel is posted. A scheduled reel keeps them until 2 days after its scheduled time. The copy on your PC stays in `OneDrive\Pictures\Unique Names\Reels`.
+- Running `025` again after `026` turns reels off until you run `026` again.
+- Never run `020` or `022` again.
+
 ## When something is wrong
 - Header dot red, "PC offline": turn on the PC. The worker starts at login. **Generate** is disabled (the button says why) until the PC is back. "PC offline" shows 3 minutes after the PC stopped.
 - Amber dot, "ComfyUI closed": open ComfyUI Desktop. **Generate** stays disabled until then; text edits and Re-stamp still work.

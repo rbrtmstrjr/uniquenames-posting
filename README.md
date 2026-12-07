@@ -96,3 +96,11 @@ Setup: `docs/SETUP.md` ("Fewer log lines").
 ## Commands
 - `npm run dev` · `npm run build` · `npm test` · `npm run typecheck` · `npm run lint`
 - `npm run import` (once) · `cd worker && python -m unittest -v`
+
+## Name Reels (2026-12-06)
+- Reels page: 9:16 slideshow reels of baby names, read aloud with an ElevenLabs voice, with ACE-Step music made on the PC.
+  Pick the names and the look, then **Post now** or **Schedule** to Facebook as a Reel (up to 30 a day).
+- A reel never changes a name's status. The PC makes reels only when no card is waiting.
+- Settings > Reels holds the voice ID and **Play sample**. Needs migration `026_name_reels.sql`, worker 2.12.0 and
+  `ELEVENLABS_API_KEY` in `worker/worker.env` (`docs/SETUP.md`, "Name Reels"). About 400 ElevenLabs credits per reel.
+  Design: `docs/superpowers/specs/2026-12-06-name-reels-design.md`.

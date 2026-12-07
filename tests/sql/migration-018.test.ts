@@ -29,6 +29,8 @@ async function migratedDb() {
   await db.exec(stripSupabase(read("supabase", "migrations", "021_facebook_posting.sql")));
   await db.exec(stripSupabase(read("supabase", "migrations", "022_autopilot.sql"))); // 022: Autopilot (settings, posts, names, cards)
   await db.exec(stripSupabase(read("supabase", "migrations", "023_front_card.sql"))); // 023: the front card (settings, cards)
+  await db.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (026 needs it)
+  await db.exec(stripSupabase(read("supabase", "migrations", "026_name_reels.sql"))); // 026: Name Reels (names.name_reel_id and its index)
   return db;
 }
 const addName = async (db: PGlite, name: string) =>

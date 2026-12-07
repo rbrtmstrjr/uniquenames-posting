@@ -22,6 +22,7 @@ const m020 = stripSupabase(m020raw);
 const m021 = stripSupabase(read("supabase", "migrations", "021_facebook_posting.sql"));
 const m022 = stripSupabase(read("supabase", "migrations", "022_autopilot.sql"));
 const m025 = stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"));
+const m026 = stripSupabase(read("supabase", "migrations", "026_name_reels.sql"));
 const SIG = "public.claim_next_job(boolean, boolean, boolean)";
 
 async function liveDb(upTo = ALL.length) {
@@ -145,10 +146,10 @@ describe("020_one_claim.sql on the live schema (v1 + 002..019)", () => {
     expect((await db.query(`select 1 from pg_proc where proname = 'claim_next_job'`)).rows).toEqual([]);
   });
 
-  it("fresh schema.sql has the same claim_next_job (after 022 adds the autopilot flag and 025 removes the reel steps)", async () => {
+  it("fresh schema.sql has the same claim_next_job (after 022 adds the autopilot flag 025 removes the reel steps and 026 adds the name reels)", async () => {
     const def = async (db: PGlite) => (await one<{ d: string }>(db, `select pg_get_functiondef('${SIG}'::regprocedure) d`)).d.replace(/\r\n/g, "\n");
     const migrated = await liveDb();
-    for (const sql of [m020, m022, m025]) await migrated.exec(sql);
+    for (const sql of [m020, m022, m025, m026]) await migrated.exec(sql);
     expect(await def(await freshDb())).toBe(await def(migrated));
   });
 

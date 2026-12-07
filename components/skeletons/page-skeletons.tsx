@@ -212,3 +212,56 @@ export function SettingsSkeleton() {
     </Frame>
   );
 }
+
+export function ReelsSkeleton() {
+  return (
+    <Frame label="Reels">
+      <HeaderSkeleton subtitle={false} />
+      <ul className="grid gap-3 md:grid-cols-2">
+        {range(6).map((i) => (
+          <li key={i} className="flex gap-3 rounded-2xl border border-line bg-surface p-3 shadow-soft">
+            <Skeleton className="aspect-[9/16] w-16 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-5 w-48 max-w-full rounded-md" /><Skeleton className="h-3 w-32 rounded-md" /><Skeleton className="h-6 w-24 rounded-full" /></div>
+          </li>
+        ))}
+      </ul>
+    </Frame>
+  );
+}
+
+export function NewReelSkeleton() {
+  return (
+    <Frame label="new reel" className="space-y-6">
+      <HeaderSkeleton />
+      <PanelSkeleton>
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-4">{range(2).map((i) => <div key={i} className="space-y-2"><Skeleton className="h-4 w-20 rounded-md" /><Skeleton className="h-11" /></div>)}</div>
+          <div className="space-y-2"><Skeleton className="h-4 w-16 rounded-md" /><Skeleton className="h-11" /></div>
+          <div className="grid gap-4 sm:grid-cols-2">{range(2).map((i) => <div key={i} className="space-y-2"><Skeleton className="h-4 w-24 rounded-md" /><Skeleton className="h-11" /></div>)}</div>
+          <div className="flex justify-end border-t border-line pt-5"><Skeleton className="h-12 w-full sm:w-44" /></div>
+        </div>
+      </PanelSkeleton>
+    </Frame>
+  );
+}
+
+export function ReelDetailSkeleton() {
+  return (
+    <Frame label="reel" className="space-y-4">
+      <Skeleton className="h-11 w-24" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2"><Skeleton className="h-8 w-64 sm:h-9" /><Skeleton className="h-4 w-48 rounded-md" /></div>
+        <Skeleton className="h-6 w-20 rounded-full" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <PanelSkeleton>
+          <div className="space-y-3">{range(10).map((i) => <div key={i} className="flex gap-3"><Skeleton className="aspect-[9/16] w-12 shrink-0" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-40 rounded-md" /><Skeleton className="h-11 w-full" /></div></div>)}</div>
+        </PanelSkeleton>
+        <div className="space-y-4">
+          <PanelSkeleton><Skeleton className="mx-auto aspect-[9/16] w-48" /></PanelSkeleton>
+          <PanelSkeleton><div className="space-y-3"><Skeleton className="h-3 w-16 rounded-md" /><Skeleton className="h-28 w-full" /><Skeleton className="h-11 w-36" /></div></PanelSkeleton>
+        </div>
+      </div>
+    </Frame>
+  );
+}

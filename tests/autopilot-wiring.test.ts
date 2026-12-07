@@ -87,6 +87,17 @@ describe("suggest by style", () => {
   });
 });
 
+describe("suggest with no letter and no theme (a Name Reel)", () => {
+  it("asks for names with the pack's usual wish, never an empty theme", async () => {
+    await mk().pickNames({} as never, null);
+    const namesDeps = (pickNames.mock.calls[0] as unknown as unknown[])[0] as { suggest: (i: unknown) => Promise<{ ok: boolean }> };
+    suggestNames.mockResolvedValue({ ok: true, data: [] });
+    expect((await namesDeps.suggest({ gender: "boy", style: "single", target: { kind: "any" }, want: 5, allNames: [], existing: [] })).ok).toBe(true);
+    const arg = suggestNames.mock.calls.at(-1)![0] as { vibe?: string };
+    expect(arg.vibe).toBeUndefined();
+  });
+});
+
 describe("supabaseRepo addNames", () => {
   it("saves each name with its own style", async () => {
     const fake = fakeSupabase(() => ({ data: [{ id: "1", name: "Sage Lily" }] }));
