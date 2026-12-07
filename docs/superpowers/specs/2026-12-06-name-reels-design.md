@@ -116,7 +116,7 @@ are chosen so that re-running 025 can never touch it (see Database).
   5. **upload:** the MP4 goes to the private storage bucket `name-reels`, and a full copy is saved to
      `Pictures\Unique Names\Reels\<date> <title>.mp4`.
 - **ElevenLabs:**
-  - `POST /v1/text-to-speech/{voice_id}` with model `eleven_multilingual_v2`, through `xi-api-key` from
+  - `POST /v1/text-to-speech/{voice_id}` with model `eleven_v4` (Eleven v4; owner's choice 2026-12-07), through `xi-api-key` from
     `ELEVENLABS_API_KEY` in `worker.env`.
   - Each line is about 30–45 characters, about 400 per reel.
   - **Errors:** a bad key (401) or no credits (quota) puts the reel in **needs attention** with a plain message,

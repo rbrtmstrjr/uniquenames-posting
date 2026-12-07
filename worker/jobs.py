@@ -11,6 +11,7 @@
 # pinger knocking); a database without 020 still gets the old card calls. Any other kind of job is logged and skipped.
 # 2.12.0: Name Reels (026): kind 'reel' is one step of a slideshow reel (name_reels.ReelSteps: sample, voice, photo, music,
 # render), after the cards; the idle path also runs the storage cleanup of posted reels, at most once an hour.
+# 2.12.1: the reel voice is Eleven v4; reel text sits near the top (14-33%) and the photos keep the child low.
 import datetime
 import io
 import json
@@ -27,7 +28,7 @@ import photo_look
 from render import JobError, card_layout, detail_line, slugify, text_style
 from supa import SupaError
 
-VERSION = "2.12.0"
+VERSION = "2.12.1"
 BUCKET = "cards"
 COMFY_CLOSED = "ComfyUI is closed. Open ComfyUI Desktop on your PC, then press Retry."
 NO_NET_SAVE = "Couldn't reach the internet to save this card. Press Retry."

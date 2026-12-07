@@ -1,5 +1,6 @@
 # A name reel's narration: one ElevenLabs text-to-speech call per line (mp3), the cache key for a line, and the
-# conversion to the 48 kHz mono WAV the mix works with. The API key only comes from worker.env (the caller
+# conversion to the 48 kHz mono WAV the mix works with. Model: Eleven v4 (`eleven_v4`, the owner's choice 2026-12-07).
+# The API key only comes from worker.env (the caller
 # passes it in); it is never logged or put in an error text.
 import hashlib
 import io
@@ -14,7 +15,7 @@ import wave
 
 from render import JobError
 
-MODEL = "eleven_multilingual_v2"
+MODEL = "eleven_v4"
 OUTPUT_FORMAT = "mp3_44100_128"
 API = "https://api.elevenlabs.io/v1/text-to-speech/"
 VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}
@@ -25,6 +26,8 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 OUT_OF_CREDITS = "ElevenLabs: out of credits. Top up, then press Try again."
 KEY_REFUSED = ("ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY, then restart the worker "
                "(Task Scheduler: End, then Run) and press Try again.")
+MISSING_PERMISSION = ("ElevenLabs: the API key is missing the Text to Speech permission. On elevenlabs.io open Developers > "
+                      "API Keys, edit the key, set Text to Speech to Access, then press Try again.")
 VOICE_NOT_FOUND = "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."
 NOT_ANSWERING = "ElevenLabs is not answering. Try again later."
 
@@ -65,6 +68,8 @@ class ElevenLabs:
                     status, message = _detail(e)
                     if (e.code == 401 and status == "quota_exceeded") or e.code == 402:
                         raise JobError(OUT_OF_CREDITS)
+                    if e.code == 401 and status == "missing_permissions":
+                        raise JobError(MISSING_PERMISSION)
                     if e.code == 401:
                         raise JobError(KEY_REFUSED)
                     if e.code == 404 or status == "voice_not_found":
@@ -78,7 +83,8 @@ class ElevenLabs:
 
 
 def voice_key(voice_id, text):
-    return hashlib.sha1((voice_id + "\n" + text).encode("utf-8")).hexdigest()[:16]
+    """A line's cache key: the model, the voice and the words (a new model makes new lines)."""
+    return hashlib.sha1((MODEL + "\n" + voice_id + "\n" + text).encode("utf-8")).hexdigest()[:16]
 
 
 def ffmpeg_exe():
