@@ -13,7 +13,7 @@ export default async function NewReelPage() {
     <>
       <Link href="/reels" className="mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft className="size-4" /> Reels</Link>
       <PageHeader title="New reel" subtitle="Pick the names and the look. Your PC then makes the voice, photos, music and video." />
-      <NewReelForm themes={d.themes} nameThemes={d.nameThemes} hasVoice={d.hasVoice} />
+      <NewReelForm themes={d.themes} nameThemes={d.nameThemes} hasVoice={d.hasVoice} nameCount={d.nameCount} />
     </>
   );
 }

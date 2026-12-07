@@ -36,6 +36,7 @@ async function migratedDb(o: { secret?: boolean; roles?: boolean } = {}) {
   await db.exec(stripSupabase(read("supabase", "migrations", "024_us_names_shop.sql"))); // 024: the shop counts and sells "Not a US name" skips (functions)
   await db.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel tables and settings columns)
   await db.exec(stripSupabase(read("supabase", "migrations", "026_name_reels.sql"))); // 026: Name Reels (name_reels, name_reel_slides, voice settings, claim_next_job with reels)
+  await db.exec(stripSupabase(read("supabase", "migrations", "027_reel_name_count.sql"))); // 027: names per reel (settings.reel_name_count, slide positions up to 31)
   // linked and opened (the switch is off until the owner opens the shop at go-live)
   if (o.secret !== false) {
     await db.query(`select set_shop_secret($1)`, [SECRET]);

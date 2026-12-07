@@ -135,6 +135,7 @@ describe("fresh schema.sql matches v1 + 002..017 (+ 018)", () => {
     await migrated.exec(stripSupabase(read("supabase", "migrations", "024_us_names_shop.sql"))); // 024: the shop counts and sells "Not a US name" skips (functions)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel tables and settings columns)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "026_name_reels.sql"))); // 026: Name Reels (name_reels, name_reel_slides, voice settings, claim_next_job with reels)
+    await migrated.exec(stripSupabase(read("supabase", "migrations", "027_reel_name_count.sql"))); // 027: names per reel (settings.reel_name_count, slide positions up to 31)
     const want = await shape(migrated);
     expect((want.columns as { column_name: string }[]).map((c) => c.column_name)).toContain("initials");
     expect(want.functions).toHaveLength(4);

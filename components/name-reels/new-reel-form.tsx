@@ -14,7 +14,7 @@ import { canGenerate } from "@/lib/status/worker-health";
 import { callAction } from "@/lib/actions/call";
 import { createReelAction } from "@/lib/actions/name-reels";
 import type { CreateReelInput } from "@/lib/name-reels/create";
-import { NO_VOICE, REEL_NAMES } from "@/lib/name-reels/plan";
+import { NO_VOICE, REEL_NAMES_MAX, REEL_NAMES_MIN } from "@/lib/name-reels/plan";
 import { parseNameThemes } from "@/lib/autopilot/name-themes";
 import { AGE_CHOICES, AGE_LABELS, type AgeChoice } from "@/lib/planner/age";
 import type { Gender, NameStyle, ThemeRow } from "@/lib/db/types";
@@ -32,13 +32,15 @@ function Field({ label, id, children }: { label: string; id?: string; children: 
 }
 
 /** The New reel form: who the names are for, what they have in common, the photoshoot and the child's age. */
-export function NewReelForm({ themes, nameThemes, hasVoice }: {
+export function NewReelForm({ themes, nameThemes, hasVoice, nameCount = null }: {
   /** The unused photoshoot themes, the next one first. */
   themes: ThemeRow[];
   /** settings.autopilot_name_themes (one per line), or undefined before it exists. */
   nameThemes?: string;
   /** An ElevenLabs voice is saved in Settings > Reels. */
   hasVoice: boolean;
+  /** Names per reel from Settings > Reels; null = Random (15 to 30). */
+  nameCount?: number | null;
 }) {
   const router = useRouter();
   const { health } = useWorkerContext();
@@ -62,6 +64,7 @@ export function NewReelForm({ themes, nameThemes, hasVoice }: {
     ...(nameThemeList.length ? [{ value: "theme" as const, label: "Name theme" }] : []),
     { value: "none", label: "None" },
   ];
+  const howMany = nameCount ?? `${REEL_NAMES_MIN} to ${REEL_NAMES_MAX}`;
   const blocked = !gen.ok ? null : !hasVoice ? NO_VOICE : !theme ? `No ${gender} theme left. Add a theme first.` : null;
 
   const generate = async () => {
@@ -138,12 +141,12 @@ export function NewReelForm({ themes, nameThemes, hasVoice }: {
         <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
             {!gen.ok ? <GenerateLockNote reason={gen.reason} className="w-fit" />
-              : busy ? <p role="status" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><Loader2 className="size-4 animate-spin" aria-hidden /> Picking {REEL_NAMES} names… this can take up to 3 minutes.</p>
+              : busy ? <p role="status" className="flex items-center gap-1.5 text-sm font-semibold text-ink"><Loader2 className="size-4 animate-spin" aria-hidden /> Picking {howMany} names… this can take up to 3 minutes.</p>
                 : blocked ? (
                   <p className="text-xs font-semibold text-warn-text">
                     {blocked} {!hasVoice && <Link href="/settings" className="underline">Open Settings</Link>}
                   </p>
-                ) : <p className="text-xs text-muted">{REEL_NAMES} names, read aloud over {REEL_NAMES + 2} slides. Your PC makes the voice, photos, music and video.</p>}
+                ) : <p className="text-xs text-muted">{nameCount === null ? `${howMany} names (Random)` : `${howMany} names`}, each one read aloud with its meaning on screen (change it in <Link href="/settings" className="underline">Settings &gt; Reels</Link>). Your PC makes the voice, photos, music and video.</p>}
           </div>
           <Button size="lg" onClick={() => void generate()} loading={busy} disabled={!gen.ok || !!blocked} className="w-full shrink-0 sm:w-auto">
             <Sparkles className="size-4" /> Generate

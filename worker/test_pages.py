@@ -489,7 +489,7 @@ class BusyElsewhereTest(unittest.TestCase):
         self.assertIsNone(ru.busy_elsewhere)
 
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.12.1")
+        self.assertEqual(jobs.VERSION, "2.12.2")
 
 
 if __name__ == "__main__":

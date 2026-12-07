@@ -164,8 +164,9 @@ describe("unique-names golden outputs (niche pack must keep these byte-for-byte)
     const r = activePack().reels;
     expect({
       hooks: GENDERS.map((gender) => ({ letter: r.hookTitle({ gender, letter: "S" }), theme: r.hookTitle({ gender, nameTheme: "Nature" }), none: r.hookTitle({ gender }) })),
-      nameLine: r.nameLine("Sienna", "orange-red."),
-      followLines: r.followLines,
+      nameLine: r.nameLine("Sienna"),
+      hookLines: GENDERS.map((gender) => ({ letter: r.hookLines({ gender, letter: "S" }), theme: r.hookLines({ gender, nameTheme: "Nature" }), none: r.hookLines({ gender }) })),
+      follows: r.follows,
     }).toMatchSnapshot();
   });
 

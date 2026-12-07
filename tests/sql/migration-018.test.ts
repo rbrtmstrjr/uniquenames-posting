@@ -31,6 +31,7 @@ async function migratedDb() {
   await db.exec(stripSupabase(read("supabase", "migrations", "023_front_card.sql"))); // 023: the front card (settings, cards)
   await db.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (026 needs it)
   await db.exec(stripSupabase(read("supabase", "migrations", "026_name_reels.sql"))); // 026: Name Reels (names.name_reel_id and its index)
+  await db.exec(stripSupabase(read("supabase", "migrations", "027_reel_name_count.sql"))); // 027: names per reel (settings.reel_name_count, slide positions up to 31)
   return db;
 }
 const addName = async (db: PGlite, name: string) =>

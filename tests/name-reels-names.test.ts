@@ -24,13 +24,13 @@ describe("isReelStock", () => {
 describe("reelNamesDeps", () => {
   it("never skips: the real skip is not called, the names are not written", async () => {
     const fake = fakeSupabase((q) => (q.table === "names" ? { data: [] } : undefined));
-    const d = reelNamesDeps(fake.client as never, { gender: "girl", style: "single" });
+    const d = reelNamesDeps(fake.client as never, { gender: "girl", style: "single", minGood: 8 });
     await d.repo.skipName("n1", "note");
     expect(fake.queries).toHaveLength(0);
   });
   it("reads the names with their reel", async () => {
     const fake = fakeSupabase((q) => (q.table === "names" ? { data: [nm("Ava")] } : undefined));
-    const d = reelNamesDeps(fake.client as never, { gender: "girl", style: "single" });
+    const d = reelNamesDeps(fake.client as never, { gender: "girl", style: "single", minGood: 8 });
     expect(await d.repo.allNames()).toHaveLength(1);
     expect(fake.queries[0].ops[0]).toEqual(["select", "id, name, meaning, gender, style, status, autopilot_note, name_reel_id"]);
   });
@@ -38,7 +38,7 @@ describe("reelNamesDeps", () => {
     const names = ["Ava", "Mia", "Zoe", "Ivy", "Eva", "Ana", "Uma", "Ada", "Amy", "Eli"].map((n, i) => nm(n, { status: i < 3 ? "used" : "available" }));
     names.push(nm("Old", { name_reel_id: "r1" }), nm("Gone", { status: "skip" }));
     const fake = fakeSupabase((q) => (q.table === "names" ? { data: names } : undefined));
-    const base = reelNamesDeps(fake.client as never, { gender: "girl", style: "single" });
+    const base = reelNamesDeps(fake.client as never, { gender: "girl", style: "single", minGood: 8 });
     const judge = vi.fn(async (i: { names: { name: string; meaning: string }[] }) => ({
       ok: true as const, usage: { input: 1, output: 1 },
       data: i.names.map((n) => ({ name: n.name, good: n.name !== "Amy", fits: true, reason: "no", meaning: n.meaning, meaning_wrong: false, appeal: 5 })),

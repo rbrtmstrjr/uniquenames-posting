@@ -16,9 +16,11 @@ import numpy as np
 from PIL import Image
 
 import reel_video as rv
-from render import JobError, text_style
+import fonts
+from render import JobError, LAYOUT, text_style
 
 STYLE = text_style({})
+MOCHIY = text_style({"title_font": "mochiy", "meaning_font": "nunito"})   # the owner's fonts (a caps title font)
 
 
 def slide(kind="name", title="Marigold", meaning="a bright golden flower", seconds=1.5, color=(40, 90, 160)):
@@ -34,14 +36,38 @@ def band_alpha(img, y0=rv.TEXT_BAND[0], y1=rv.TEXT_BAND[1]):
     return int(a[int(rv.H * y0):int(rv.H * y1)].sum())
 
 
+def ink_rows(layer):
+    """[(top, bottom)] of each run of inked rows of a Placed layer, on the canvas (a gap = a new row of text)."""
+    on = (np.asarray(layer.alpha) > 8).any(axis=1)
+    runs, start = [], None
+    for y, v in enumerate(list(on) + [False]):
+        if v and start is None:
+            start = y
+        elif not v and start is not None:
+            runs.append((layer.xy[1] + start, layer.xy[1] + y))
+            start = None
+    return runs
+
+
+def xs_right(layer):
+    return layer.xy[0] + int(np.nonzero((np.asarray(layer.alpha) > 8).any(axis=0))[0].max())
+
+
+def drawn(s, style):
+    """The texts text_layers draws for slide s, in order (title rows, then the small line)."""
+    with mock.patch.object(rv, "_draw", wraps=rv._draw) as d:
+        rv.text_layers(s, style, "@x")
+    return [[p["text"] for p in c.args[0]] for c in d.call_args_list]
+
+
 class TimelineTest(unittest.TestCase):
     def test_starts_overlap_by_the_transition(self):
-        slides = [slide("hook", "Hook", seconds=2.0), slide(seconds=1.5), slide(seconds=1.5)]
+        slides = [slide("hook", "Hook", seconds=2.0), slide(seconds=2.6), slide(seconds=2.6)]
         segs, total = rv.timeline(slides)
         self.assertAlmostEqual(segs[0].start, 0.0)
         self.assertAlmostEqual(segs[0].end, 0.3 + 2.0 + 0.6 + 0.4)
         self.assertAlmostEqual(segs[1].start, 2.0 + 0.3 + 0.6)
-        self.assertAlmostEqual(segs[1].end, segs[1].start + 1.5 + 0.6 + 0.4)
+        self.assertAlmostEqual(segs[1].end, segs[1].start + 2.6 + 0.6 + 0.4)  # a voice longer than the hold sets the length
         self.assertAlmostEqual(segs[2].start, segs[1].end - 0.4)
 
     def test_total_has_the_music_tail(self):
@@ -49,6 +75,23 @@ class TimelineTest(unittest.TestCase):
         segs, total = rv.timeline(slides)
         self.assertAlmostEqual(total, segs[-1].end)
         self.assertAlmostEqual(segs[-1].end, segs[-1].start + 1.0 + 0.6 + 0.4 + 2.0)
+
+    def test_a_name_slide_shows_at_least_the_hold(self):
+        # a short name line (just the name): the slide stays up 3 s so the meaning can be read
+        segs, _ = rv.timeline([slide("hook", "Hook", seconds=2.0), slide(seconds=0.8), slide("closing", "Follow", seconds=0.5)])
+        self.assertAlmostEqual(segs[1].end - segs[1].start, 3.0 + 0.4)
+        # the hook and the closing slide are not held: voice + pad + transition (+ the tail on the last)
+        self.assertAlmostEqual(segs[2].end - segs[2].start, 0.5 + 0.6 + 0.4 + 2.0)
+
+    def test_many_names_share_the_budget_and_stay_under_the_cap(self):
+        for n, hold in ((15, 3.0), (24, 3.0), (30, 2.4)):
+            slides = [slide("hook", "Unique baby girl names that start with S", seconds=2.8)]
+            slides += [slide(seconds=0.9) for _ in range(n)]
+            slides += [slide("closing", "Follow for more names you will not hear everywhere.", seconds=3.0)]
+            self.assertAlmostEqual(rv.name_hold(slides), hold)
+            segs, total = rv.timeline(slides)
+            self.assertLess(total, rv.MAX_SECONDS, n)
+            self.assertAlmostEqual(segs[1].end - segs[1].start, hold + 0.4)
 
     def test_voice_at(self):
         segs, _ = rv.timeline([slide("hook", "Hook", seconds=2.0), slide(seconds=1.5)])
@@ -64,7 +107,7 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(JobError) as cm:
             rv.timeline([slide("hook", "Hook", seconds=85.1)])
         self.assertIn("85", str(cm.exception))
-        # a reel always has 8 names, so the way out is a shorter name, never fewer names
+        # the names per reel come from Settings, so the way out on one reel is a shorter name
         self.assertTrue(str(cm.exception).endswith("at most 85 seconds. Swap a long name for a shorter one."))
 
 
@@ -78,22 +121,75 @@ class TextLayerTest(unittest.TestCase):
         ys, xs = np.nonzero(a > 8)
         self.assertGreater(len(xs), 0)
         self.assertLess(xs.max(), 0.88 * rv.W)
-        self.assertGreaterEqual(ys.min(), 0.14 * rv.H)   # under the platform's top bar (12%)
-        self.assertLessEqual(ys.max(), 0.40 * rv.H)      # the handle included: the lower part stays clear for the child
-        # the name and meaning sit in 14-33%, and the handle row starts under them
+        self.assertGreaterEqual(ys.min(), 0.12 * rv.H)   # under the platform's top bar (12%)
+        self.assertLessEqual(ys.max(), 0.44 * rv.H)      # the handle included: the lower part stays clear for the child
+        # the name and meaning sit in 13-37%, and the handle row starts under them
         base, title, meaning = rv.text_layers(s, STYLE, "@uniquenames")
         tm = np.asarray(Image.alpha_composite(title.full(), meaning.full()).getchannel("A"))
         tys = np.nonzero(tm > 8)[0]
-        self.assertGreaterEqual(tys.min(), 0.14 * rv.H)
-        self.assertLessEqual(tys.max(), 0.33 * rv.H)
+        self.assertGreaterEqual(tys.min(), 0.13 * rv.H)
+        self.assertLessEqual(tys.max(), 0.37 * rv.H)
         hys = np.nonzero(np.asarray(base.full().getchannel("A")) > 8)[0]
         self.assertGreater(hys.min(), tys.max())
         self.assertEqual(int(a[int(0.45 * rv.H):].max()), 0)  # nothing on the lower half
 
     def test_hook_and_closing_have_text_in_the_band(self):
+        # an older reel: one long line and no second line (it may take 3 rows)
         for kind, title in (("hook", "Unique baby girl names that start with S"), ("closing", "Follow for more baby names.")):
             layer = rv.text_layer(slide(kind, title), STYLE, "@x")
             self.assertGreater(band_alpha(layer), 0)
+            self.assertIsNone(rv.text_layers(slide(kind, title), STYLE, "@x")[2])
+        rows = drawn(slide("hook", "Unique baby girl names that start with S"), MOCHIY)[1]
+        self.assertEqual((len(rows), " ".join(rows)), (3, "UNIQUE BABY GIRL NAMES THAT START WITH S"))
+
+    def test_a_two_word_name_is_two_big_rows_over_its_meaning(self):
+        s = slide(title="Matthew Caleb", meaning="gift of god, devoted")
+        self.assertEqual(drawn(s, MOCHIY)[1:], [["MATTHEW", "CALEB"], ["gift of god, devoted"]])
+        base, title, meaning = rv.text_layers(s, MOCHIY, "@x")
+        rows = ink_rows(title)
+        self.assertEqual(len(rows), 2)
+        # one size for both rows, bigger than a card's name at the saved size
+        card = fonts.load_safe(MOCHIY.title_font, LAYOUT["titleWeight"], MOCHIY.title_size).getbbox("CALEB")
+        heights = [b - t for t, b in rows]
+        self.assertLessEqual(abs(heights[0] - heights[1]), 3)
+        self.assertGreater(min(heights), 1.2 * (card[3] - card[1]))
+        self.assertGreater(meaning.xy[1], rows[-1][1])              # the meaning is under the rows
+        self.assertLess(xs_right(title), 0.88 * rv.W)
+
+    def test_a_single_name_is_one_row(self):
+        self.assertEqual(drawn(slide(title="Arlo", meaning="peak"), MOCHIY)[1:], [["ARLO"], ["peak"]])
+        self.assertEqual(len(ink_rows(rv.text_layers(slide(title="Arlo"), MOCHIY, "@x")[1])), 1)
+
+    def test_the_hook_is_its_big_word_over_its_small_line(self):
+        s = rv.SlideMedia("hook", Image.new("RGB", (1080, 1920)), "Biblical", "names for your baby boy", 2.0)
+        self.assertEqual(drawn(s, MOCHIY)[1:], [["BIBLICAL"], ["names for your baby boy"]])
+        base, title, small = rv.text_layers(s, MOCHIY, "@x")
+        (top, bottom), = ink_rows(title)
+        self.assertGreater(small.xy[1], bottom)
+        name = rv.text_layers(slide(title="Biblical"), MOCHIY, "@x")[1]
+        self.assertGreaterEqual(bottom - top, ink_rows(name)[0][1] - ink_rows(name)[0][0])  # as big as a name, or bigger
+        self.assertGreater(small.rgb.size[1], 0)
+        # "'S' Names" stays on one row rather than leaving 'S' alone on a row
+        s = rv.SlideMedia("hook", Image.new("RGB", (1080, 1920)), "'S' Names", "for your baby girl", 2.0)
+        self.assertEqual(drawn(s, MOCHIY)[1], ["'S' NAMES"])
+
+    def test_the_closing_line_keeps_its_case_on_two_rows(self):
+        s = rv.SlideMedia("closing", Image.new("RGB", (1080, 1920)), "Want more baby names?", "Please follow us.", 2.0)
+        self.assertEqual(drawn(s, MOCHIY)[1:], [["Want more", "baby names?"], ["Please follow us."]])
+        layer = rv.text_layer(s, MOCHIY, "@unique_names")
+        ys = np.nonzero(np.asarray(layer.getchannel("A")) > 8)[0]
+        self.assertGreaterEqual(ys.min(), 0.12 * rv.H)
+        self.assertLessEqual(ys.max(), 0.44 * rv.H)
+
+    def test_a_long_two_line_block_shrinks_into_the_band(self):
+        s = rv.SlideMedia("closing", Image.new("RGB", (1080, 1920)), "Which one of these is your very favorite name?",
+                          "Follow along so you never miss the next names we share.", 2.0)
+        base, title, small = rv.text_layers(s, MOCHIY, "@x")
+        both = np.asarray(Image.alpha_composite(title.full(), small.full()).getchannel("A"))
+        ys, xs = np.nonzero(both > 8)
+        self.assertGreaterEqual(ys.min(), 0.13 * rv.H)
+        self.assertLessEqual(ys.max(), 0.37 * rv.H)
+        self.assertLess(xs.max(), 0.88 * rv.W)
 
 
 class FrameAtTest(unittest.TestCase):
@@ -119,6 +215,15 @@ class FrameAtTest(unittest.TestCase):
         self.assertEqual(rv.reveal_alpha(2.5, 2.0), 1.0)
         self.assertEqual(rv.reveal_alpha(2.2, 2.3), 0.0)
         self.assertTrue(0.0 < rv.reveal_alpha(2.15, 2.0) < 1.0)
+
+    def test_the_hook_shows_both_lines_from_the_first_frame(self):
+        slides = [rv.SlideMedia("hook", Image.new("RGB", (1080, 1920), (20, 20, 20)), "Biblical", "names for your baby boy", 1.0)]
+        segs, _ = rv.timeline(slides)
+        layers = [rv.text_layers(slides[0], MOCHIY, "@x")]
+        small = layers[0][2]
+        f = rv.frame_at(0.0, segs, slides, layers, sources_for(slides))
+        box = (small.xy[0], small.xy[1], small.xy[0] + small.rgb.size[0], small.xy[1] + small.rgb.size[1])
+        self.assertGreater(np.asarray(f.crop(box)).max(), 200)
 
     def test_name_pixels_absent_then_present(self):
         # a single name slide (no neighbours) so the frame is only photo + text
@@ -324,6 +429,27 @@ class EncodeWatchdogTest(unittest.TestCase):
                 rv.encode(frames(), "a.wav", os.path.join(d, "out.mp4"))
         self.assertTrue(proc.killed)
         self.assertEqual(os.listdir(d), [])
+
+
+class LazySourcesTest(unittest.TestCase):
+    def test_makes_each_source_once_and_keeps_only_the_last_few(self):
+        slides = [slide(color=(i * 10, 0, 0)) for i in range(7)]
+        made = []
+        real = rv.prepare_source
+        try:
+            rv.prepare_source = lambda photo: made.append(photo) or real(photo)
+            src = rv.LazySources(slides)
+            first = src[0]
+            self.assertIs(src[0], first)
+            self.assertEqual(len(made), 1)
+            self.assertEqual(first.size, (rv.SRC_W, rv.SRC_H))
+            for i in range(1, 7):
+                src[i]
+            self.assertEqual(list(src.made), [3, 4, 5, 6])
+            src[0]
+            self.assertEqual(len(made), 8)  # slide 0 was dropped, so it is made again
+        finally:
+            rv.prepare_source = real
 
 
 class RenderReelTest(unittest.TestCase):

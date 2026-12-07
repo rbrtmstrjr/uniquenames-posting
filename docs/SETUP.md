@@ -254,10 +254,12 @@ Do these in order:
 2. ElevenLabs: get a paid plan (Starter or above). Make an API key (Developers > API Keys). Its permissions: **Text to Speech: Access** (needed); **Voices: Read**, **Models: Read** and **User: Read** are optional, for checks; everything else **No Access**. In `worker/worker.env` add the line `ELEVENLABS_API_KEY=` and paste your key after it. The key lives only on your PC, never in the website.
 3. **Stop** the worker: Task Scheduler, **End** "Unique Names card worker".
 4. Supabase **SQL Editor**: paste and run `supabase/migrations/026_name_reels.sql`. It needs `025` first and says so if you skipped it.
-5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.1 (2.12.1: Eleven v4 voice).
+5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.2 (2.12.1: Eleven v4 voice; 2.12.2: 15 to 30 names per reel).
 6. ComfyUI: these four ACE-Step 1.5 files must be in its models folder (the music step names the missing one): `acestep_v1.5_turbo.safetensors`, `qwen_0.6b_ace15.safetensors`, `qwen_1.7b_ace15.safetensors` and `ace_1.5_vae.safetensors`.
 7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**. If it says your PC couldn't make a sample, fix what it says, then press **Try again** there.
-8. **Reels** > **New reel**.
+8. Supabase **SQL Editor**: paste and run `supabase/migrations/027_reel_name_count.sql` (names per reel; needs `026` first; no worker restart needed for it).
+9. **Settings** > **Reels** > **Names per reel**: 15 to 30, or **Random** (each reel picks 15 to 30). Press **Save**.
+10. **Reels** > **New reel**.
 
 Optional first check (a sample reel): with the key added and ComfyUI open, open a terminal in the `worker` folder and run `python reel_look_test.py --env worker.env --voice <your voice ID>`. The MP4 lands in `OneDrive\Pictures\Unique Names\Reels`. Nothing is posted and the database is only read.
 
@@ -267,7 +269,9 @@ Posting a reel:
 - If a reel stops with a plain message (for example "out of credits" or "no voice"), fix it, then press **Try again**. After you change `worker/worker.env`, restart the worker first (Task Scheduler: **End**, then **Run**): it reads the key only when it starts.
 
 Cautions:
-- Costs: about 400 ElevenLabs credits per reel. The Claude name check costs a few cents.
+- Each name slide says just the name (its meaning shows on screen), so a reel stays under Facebook's 90 seconds: 15 names make about 55 seconds, 30 names about 80.
+- PC time: about 1.5 minutes per photo, so a 30-name reel (32 photos) takes about 45 minutes. Posts still go first.
+- Costs: about 300 to 600 ElevenLabs credits per reel. The Claude name check costs a few cents.
 - Facebook allows 30 reels a day.
 - The reel's files in the `name-reels` storage bucket (video, music, voice, photos except the hook photo) are removed 2 days after the reel is posted. A scheduled reel keeps them until 2 days after its scheduled time. The copy on your PC stays in `OneDrive\Pictures\Unique Names\Reels`.
 - Running `025` again after `026` turns reels off until you run `026` again.

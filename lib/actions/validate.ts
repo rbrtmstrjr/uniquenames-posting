@@ -5,7 +5,7 @@ import { SIZE_RANGES } from "@/lib/text/layout";
 import { fontsOf } from "@/lib/fonts/post-fonts";
 import { ALWAYS_MAX, POOL_MAX, POOL_MIN, validateTagList } from "@/lib/captions/hashtags";
 import { validateCtaMessages } from "@/lib/cta/messages";
-import { VOICE_ID_RE } from "@/lib/name-reels/plan";
+import { isReelNameCount, REEL_NAMES_MAX, REEL_NAMES_MIN, VOICE_ID_RE } from "@/lib/name-reels/plan";
 
 export interface ThemeInput { title: string; gender: Gender; backdrop: string; outfit: string; props: string; lighting: string; palette: string }
 /** The card text settings (columns added by migration 002). */
@@ -21,7 +21,9 @@ export interface SettingsInput extends TextSettings { caption_template: string;
   /** Front card (migration 023): on/off. Optional: only sent once the database has it. */
   cover_enabled?: boolean;
   /** Name Reels (migration 026): the ElevenLabs voice ID (blank clears it). Optional: only sent once the database has it. */
-  elevenlabs_voice_id?: string | null }
+  elevenlabs_voice_id?: string | null;
+  /** Name Reels (migration 027): names per reel, 15 to 30, or null = Random. Optional: only sent once the database has it. */
+  reel_name_count?: number | null }
 
 /** Why an ElevenLabs voice ID can't be saved, or null (blank is fine: it clears the voice). */
 export function voiceIdProblem(id: string | null | undefined): string | null {
@@ -85,6 +87,9 @@ export function validateSettings(s: SettingsInput): string | null {
   if (s.elevenlabs_voice_id !== undefined && s.elevenlabs_voice_id !== null) {
     const bad = typeof s.elevenlabs_voice_id === "string" ? voiceIdProblem(s.elevenlabs_voice_id) : "Bad voice ID.";
     if (bad) return bad;
+  }
+  if (s.reel_name_count !== undefined && s.reel_name_count !== null && !isReelNameCount(s.reel_name_count)) {
+    return `Pick ${REEL_NAMES_MIN} to ${REEL_NAMES_MAX} names per reel, or Random.`;
   }
   if (s.cta_messages !== undefined) {
     const bad = typeof s.cta_messages === "string" ? validateCtaMessages(s.cta_messages) : "Bad closing card messages.";

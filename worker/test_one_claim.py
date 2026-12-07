@@ -332,7 +332,7 @@ class HeartbeatTest(Base):
 
 class VersionTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.12.1")
+        self.assertEqual(jobs.VERSION, "2.12.2")
 
 
 if __name__ == "__main__":

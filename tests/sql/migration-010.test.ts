@@ -147,6 +147,7 @@ describe("fresh schema.sql matches v1 + 002..010 (+ 011..025)", () => {
     await migrated.exec(stripSupabase(read("supabase", "migrations", "024_us_names_shop.sql"))); // 024: the shop counts and sells "Not a US name" skips (functions)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "025_remove_reels.sql"))); // 025: Reels removed (the reel tables and settings columns)
     await migrated.exec(stripSupabase(read("supabase", "migrations", "026_name_reels.sql"))); // 026: Name Reels (name_reels, name_reel_slides, voice settings, claim_next_job with reels)
+    await migrated.exec(stripSupabase(read("supabase", "migrations", "027_reel_name_count.sql"))); // 027: names per reel (settings.reel_name_count, slide positions up to 31)
     const want = await shape(migrated);
     const cols = (want.columns as { table_name: string; column_name: string }[]).map((c) => `${c.table_name}.${c.column_name}`);
     expect(cols).toEqual(expect.arrayContaining(["settings.cta_enabled", "settings.cta_messages"]));

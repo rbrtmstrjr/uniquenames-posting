@@ -90,7 +90,9 @@ def reel(**over):
 
 
 def slide(i, kind="name", **over):
-    s = {"id": "s%d" % i, "version": 2, "position": i, "kind": kind, "name": "Arlo", "meaning": "peak",
+    # only a name slide has a name by default (an older reel's hook / closing slide has none)
+    s = {"id": "s%d" % i, "version": 2, "position": i, "kind": kind, "name": "Arlo" if kind == "name" else None,
+         "meaning": "peak" if kind == "name" else None,
          "say_as": "AR-lo", "spoken": "Arlo. It means peak.", "prompt": "a baby, Composition: square frame", "seed": 5,
          "photo_path": None, "voice_path": None, "voice_seconds": 1.5, "voice_key": None}
     s.update(over)
@@ -275,11 +277,23 @@ class RenderTest(Base):
         p.start()
         self.addCleanup(p.stop)
 
-    def slides(self):
-        return [slide(i, k, photo_path="photos/r1/s%d.jpg" % i, voice_path="voice/r1/s%d.mp3" % i)
+    def slides(self, **lines):
+        """hook / closing slides; lines may give them (name, meaning), as reels made since 2026-12-07 have."""
+        return [slide(i, k, photo_path="photos/r1/s%d.jpg" % i, voice_path="voice/r1/s%d.mp3" % i,
+                      **(dict(zip(("name", "meaning"), lines[k])) if k in lines else {}))
                 for i, k in enumerate(("hook", "name", "closing"))]
 
+    def test_render_draws_the_hook_and_closing_slides_two_lines(self):
+        self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v3.flac"),
+                        "slides": self.slides(hook=("Biblical", "names for your baby boy"),
+                                              closing=("Want more baby names?", "Please follow us."))})
+        media = self.made[0][0]
+        self.assertEqual([(m.kind, m.title, m.meaning) for m in media],
+                         [("hook", "Biblical", "names for your baby boy"), ("name", "Arlo", "peak"),
+                          ("closing", "Want more baby names?", "Please follow us.")])
+
     def test_render_builds_the_slides_and_saves_the_video(self):
+        # an older reel (its hook / closing slides have no lines): the reel title and the follow line, one block each
         self.steps.run({"step": "render", "reel": reel(music_path="music/r1/v3.flac", title="Unique: baby names?"),
                         "slides": self.slides()})
         media, wavs, music, handle, out = self.made[0]

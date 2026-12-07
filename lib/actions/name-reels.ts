@@ -149,7 +149,7 @@ export async function swapReelNameAction(slideId: string): Promise<ActionResult>
   if (!taken?.length) return fail("That name was just used in another reel. Try again.");
   const edit = await editSlide(sb, slide, reel, {
     name_id: next.id, name: next.name, meaning: next.meaning, say_as: null, voice_path: null,
-    spoken: spokenFor("name", { name: next.name, meaning: next.meaning }, activePack().reels),
+    spoken: spokenFor("name", { name: next.name }, activePack().reels),
   });
   if (!edit.slideChanged) {
     // The slide still has the old name: put the new one back.
@@ -195,7 +195,7 @@ export async function setSayAsAction(slideId: string, sayAs: string | null): Pro
   if (onFacebook(reel)) return fail(ON_FACEBOOK);
   const edit = await editSlide(sb, slide, reel, {
     say_as: clean, voice_path: null,
-    spoken: spokenFor("name", { name: slide.name ?? "", meaning: slide.meaning ?? "", sayAs: clean }, activePack().reels),
+    spoken: spokenFor("name", { name: slide.name ?? "", sayAs: clean }, activePack().reels),
   });
   if (edit.error) return fail(edit.error);
   revalidatePath("/reels");

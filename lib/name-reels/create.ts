@@ -10,7 +10,7 @@ import { activePack } from "@/packs";
 import { isLetter } from "@/lib/series/letter";
 import { reelCaption } from "./caption";
 import { reelNamesDeps } from "./names";
-import { NO_VOICE, REEL_NAMES, spokenFor, type ReelSlidePlan } from "./plan";
+import { joinLines, NO_VOICE, REEL_NAMES_MIN, reelNameCount, spokenFor, type ReelSlidePlan } from "./plan";
 import { reelPrompts } from "./prompts";
 
 export interface CreateReelInput {
@@ -35,7 +35,10 @@ export const reelHold = (why: string) => why.replace(/ Add names, then make this
 
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)];
 
-/** Make a reel: pick its 8 names, plan its 10 slides, save them for the PC, take the names, write the caption. */
+/**
+ * Make a reel: pick its names (as many as Settings > Reels says, or 15 to 30 at random), plan its slides (the names + 2),
+ * save them for the PC, take the names, write the caption.
+ */
 export async function createReelCore(sb: SupabaseClient, input: CreateReelInput): Promise<ActionResult<{ reelId: string }>> {
   const letter = input.letter ? input.letter : null;
   const nameTheme = input.nameTheme?.replace(/\s+/g, " ").trim() || null;
@@ -61,11 +64,13 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
   const settings = settingsRow as SettingsRow;
   const voiceId = settings.elevenlabs_voice_id?.trim();
   if (!voiceId) return fail(NO_VOICE);
+  // Before 027 runs the setting is absent and a slide position can be at most 20: such a reel gets the fewest names.
+  const count = settings.reel_name_count === undefined ? REEL_NAMES_MIN : reelNameCount(settings.reel_name_count);
 
   // 1. The names.
   const picked = await pickNames(
-    reelNamesDeps(sb, input),
-    { gender: input.gender, style: input.style, letter, name_theme: nameTheme, name_count: REEL_NAMES },
+    reelNamesDeps(sb, { gender: input.gender, style: input.style, minGood: count }),
+    { gender: input.gender, style: input.style, letter, name_theme: nameTheme, name_count: count },
     null, Date.now() + NAMES_DEADLINE_MS,
   );
   if (picked.kind === "hold") return fail(reelHold(picked.why));
@@ -74,7 +79,7 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
   if (nameError) return fail(`Could not read the names: ${nameError.message}`);
   const byId = new Map(((nameRows ?? []) as { id: string; name: string; meaning: string }[]).map((n) => [n.id, n]));
   const names = picked.nameIds.flatMap((id) => byId.get(id) ?? []);
-  if (names.length !== REEL_NAMES) return fail("Some of the picked names are gone. Try again.");
+  if (names.length !== count) return fail("Some of the picked names are gone. Try again.");
 
   // 2. The photoshoot theme: chosen, or the next unused one. A reel never marks it used.
   const { data: themeRows, error: themeError } = await sb.from("themes").select("*").eq("gender", input.gender);
@@ -83,16 +88,21 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
   const theme = input.themeId ? themes.find((t) => t.id === input.themeId) : nextTheme(themes.filter((t) => t.status === "available"), input.gender);
   if (!theme) return fail(input.themeId ? `That theme is not available for a ${input.gender} reel. Pick another theme.` : `No unused ${input.gender} theme is left. Add a theme on the Themes page.`);
 
-  // 3. The reel and its 10 slides.
+  // 3. The reel and its slides (the names + 2).
   const reels = activePack().reels;
   const title = reels.hookTitle({ gender: input.gender, letter, nameTheme }).slice(0, 120);
-  const follow = pick(reels.followLines);
-  const photos = reelPrompts(theme, input.gender, age, REEL_NAMES, reelId);
+  // The hook and closing slides show two lines (big, then small; the PC draws them from the slide's name and meaning)
+  // and say them as one line.
+  const hook = reels.hookLines({ gender: input.gender, letter, nameTheme });
+  const closing = pick(reels.follows);
+  const follow = joinLines(closing).slice(0, 120);
+  const photos = reelPrompts(theme, input.gender, age, count, reelId);
   const plan: ReelSlidePlan[] = photos.map((p) => {
     const n = p.kind === "name" ? names[p.position - 1] : null;
+    const lines = p.kind === "hook" ? hook : p.kind === "closing" ? closing : null;
     return {
-      ...p, name_id: n?.id ?? null, name: n?.name ?? null, meaning: n?.meaning ?? null,
-      spoken: spokenFor(p.kind, { title, follow, name: n?.name, meaning: n?.meaning }, reels),
+      ...p, name_id: n?.id ?? null, name: n?.name ?? lines?.main ?? null, meaning: n?.meaning ?? lines?.second ?? null,
+      spoken: spokenFor(p.kind, { title: joinLines(hook), follow, name: n?.name }, reels),
     };
   });
   const { error: reelError } = await sb.from("name_reels").insert({
@@ -122,7 +132,7 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
     await undo();
     return fail(`Could not save the reel's names: ${takeError.message}`);
   }
-  if ((taken?.length ?? 0) < REEL_NAMES) {
+  if ((taken?.length ?? 0) < count) {
     await undo();
     return fail("Some names were just used in another reel. Try again.");
   }

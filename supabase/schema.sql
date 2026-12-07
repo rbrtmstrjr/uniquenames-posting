@@ -1,5 +1,5 @@
 -- Unique Names posting: database. Paste the whole file into the Supabase SQL editor and run it once.
--- A project created before v2 runs supabase/migrations/002_v2.sql, 003_post_fonts.sql, 004_subject_age.sql, 005_reels.sql, 006_reel_voices.sql, 007_reel_themes.sql, 008_reel_playbook.sql, 009_captions.sql, 010_cta_card.sql, 011_az_series.sql, 012_two_styles.sql, 013_letter_posts.sql, 014_reel_formats.sql, 015_name_nest.sql, 016_swap_card_name.sql, 017_initials_posts.sql, 018_names_pdf.sql, 019_shop.sql, 020_one_claim.sql, 021_facebook_posting.sql, 022_autopilot.sql, 023_front_card.sql, 024_us_names_shop.sql, 025_remove_reels.sql then 026_name_reels.sql instead (this file already includes them).
+-- A project created before v2 runs supabase/migrations/002_v2.sql, 003_post_fonts.sql, 004_subject_age.sql, 005_reels.sql, 006_reel_voices.sql, 007_reel_themes.sql, 008_reel_playbook.sql, 009_captions.sql, 010_cta_card.sql, 011_az_series.sql, 012_two_styles.sql, 013_letter_posts.sql, 014_reel_formats.sql, 015_name_nest.sql, 016_swap_card_name.sql, 017_initials_posts.sql, 018_names_pdf.sql, 019_shop.sql, 020_one_claim.sql, 021_facebook_posting.sql, 022_autopilot.sql, 023_front_card.sql, 024_us_names_shop.sql, 025_remove_reels.sql, 026_name_reels.sql then 027_reel_name_count.sql instead (this file already includes them).
 -- Status 'pending' = an AI-suggested name/theme waiting for approval; nothing here ever plans it (only 'available').
 
 -- ---------------------------------------------------------------- tables
@@ -48,6 +48,8 @@ create table if not exists public.settings (
   voice_sample_voice_id text,
   voice_sample_claimed_at timestamptz,
   voice_sample_error text check (voice_sample_error is null or char_length(voice_sample_error) <= 300),  -- why the PC could not make it
+  -- Name Reels (027): names per reel, 15 to 30; null = Random (each new reel picks 15 to 30)
+  reel_name_count int check (reel_name_count is null or reel_name_count between 15 and 30),
   updated_at timestamptz not null default now(),
   check (min_images <= max_images)
 );
@@ -315,7 +317,7 @@ create table if not exists public.name_reels (
 create table if not exists public.name_reel_slides (
   id uuid primary key default gen_random_uuid(),
   reel_id uuid not null references public.name_reels (id) on delete cascade,
-  position int not null check (position between 0 and 20),
+  position int not null check (position between 0 and 31),  -- 027: up to 30 names (was 20)
   kind text not null check (kind in ('hook','name','closing')),
   name_id uuid references public.names (id) on delete set null,
   name text, meaning text,                       -- shown on screen (name slides)

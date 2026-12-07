@@ -101,6 +101,8 @@ export interface SettingsRow {
   voice_sample_voice_id?: string | null; voice_sample_claimed_at?: string | null;
   /** Why the PC could not make the sample for `voice_sample_voice_id` (shown with Try again); null = no error. */
   voice_sample_error?: string | null;
+  /** Name Reels (migration 027; absent before it runs): names per reel, 15 to 30; null = Random (15 to 30 per reel). */
+  reel_name_count?: number | null;
 }
 export interface WorkerStatusRow {
   id: 1; last_seen: string | null; comfyui_ok: boolean; gpu: string | null; current_card_id: string | null;
