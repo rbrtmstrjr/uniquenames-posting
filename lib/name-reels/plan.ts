@@ -6,6 +6,10 @@ import type { PackReels } from "@/packs/types";
 export const REEL_NAMES_MIN = 15;
 export const REEL_NAMES_MAX = 30;
 
+/** A slide's two text lines as one spoken or stored line: "Biblical names for your baby boy" ('S' is said as S). */
+export const joinLines = (l: { main: string; second: string }) =>
+  `${l.main} ${l.second}`.replace(/'([A-Z])'/g, "$1").replace(/\s+/g, " ").trim();
+
 /** A count Settings > Reels may save: a whole number from REEL_NAMES_MIN to REEL_NAMES_MAX. */
 export const isReelNameCount = (n: unknown): n is number =>
   typeof n === "number" && Number.isInteger(n) && n >= REEL_NAMES_MIN && n <= REEL_NAMES_MAX;

@@ -214,12 +214,12 @@ class ReelSteps:
         for s in slides:
             photo = Image.open(io.BytesIO(self._load(s["photo_path"]))).convert("RGB")
             wav = reel_voice.mp3_to_wav48(self._load(s["voice_path"]))
-            if s["kind"] == "hook":
-                title, meaning = reel["title"], ""
-            elif s["kind"] == "closing":
-                title, meaning = reel["follow_line"], ""
-            else:  # the name and its meaning as written on screen, never say_as (that is only for the voice)
+            if s["kind"] == "name":  # the name and its meaning as written on screen, never say_as (that is only for the voice)
                 title, meaning = s.get("name") or "", s.get("meaning") or ""
+            elif s.get("name"):  # the hook's / closing slide's big line and small line (reels made since 2026-12-07)
+                title, meaning = s["name"], s.get("meaning") or ""
+            else:  # an older reel: the reel title / the follow line, one block
+                title, meaning = reel["title"] if s["kind"] == "hook" else reel["follow_line"], ""
             media.append(reel_video.SlideMedia(s["kind"], photo, title, meaning, _seconds(s.get("voice_seconds"))))
             wavs.append(wav)
         out_dir = os.path.join(self.output_root, "Reels")

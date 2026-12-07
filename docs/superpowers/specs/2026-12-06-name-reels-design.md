@@ -42,6 +42,14 @@ are chosen so that re-running 025 can never touch it (see Database).
   right 12%. The name and meaning sit near the top, between 14% and 33% of the height, with the @handle just
   under them, and the photos ask for the child in the lower half (owner, 2026-12-07: the text must not cover the
   child).
+  - **Update 2026-12-07 (owner's reference):** bigger text, between 13% and 37% of the height. A name slide shows
+    each word of the name on its own row ("MATTHEW" over "CALEB", 1.5x the saved name size, one size for both
+    rows) over its meaning (1.2x the meaning size, letter-spaced, weight 600 so it reads over a moving photo). The
+    hook is a big line over a small one ("BIBLICAL" over "names for your baby boy"; 1.6x, one row down to 60% of
+    that before it wraps); the closing slide is "Want more baby names?" (as written, not in capitals, 1.15x, up to
+    2 rows) over "Please follow us.". The small lines are the meaning font, bold, 1.35x the meaning size. The app
+    stores the two lines in the hook and closing slides' name and meaning (packs: hookLines, follows); the voice
+    says them as one line. Reels made before this keep their one-block hook title and follow line.
 - **Effects:**
   - Every photo slowly zooms in or out, alternating, smooth to the sub-pixel (the method the old reels measured
     against ffmpeg zoompan).

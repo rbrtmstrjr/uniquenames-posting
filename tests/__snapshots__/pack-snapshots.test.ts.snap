@@ -8493,13 +8493,61 @@ Write the caption and suggest the theme hashtags.",
 
 exports[`unique-names golden outputs (niche pack must keep these byte-for-byte) > reel texts 1`] = `
 {
-  "followLines": [
-    "Follow for more baby names.",
-    "Follow for more unique baby names.",
-    "Follow us for a new set of names every day.",
-    "Want more baby names? Follow us.",
-    "Follow for more names you will not hear everywhere.",
-    "Follow and save your favorite names.",
+  "follows": [
+    {
+      "main": "Want more baby names?",
+      "second": "Please follow us.",
+    },
+    {
+      "main": "Found a favorite?",
+      "second": "Follow for more baby names.",
+    },
+    {
+      "main": "Love these names?",
+      "second": "Follow us for more.",
+    },
+    {
+      "main": "Which one is your favorite?",
+      "second": "Follow for more baby names.",
+    },
+    {
+      "main": "Save your favorite name",
+      "second": "and follow for more.",
+    },
+    {
+      "main": "More names are coming",
+      "second": "Follow so you don't miss them.",
+    },
+  ],
+  "hookLines": [
+    {
+      "letter": {
+        "main": "'S' Names",
+        "second": "for your baby boy",
+      },
+      "none": {
+        "main": "Unique",
+        "second": "names for your baby boy",
+      },
+      "theme": {
+        "main": "Nature",
+        "second": "names for your baby boy",
+      },
+    },
+    {
+      "letter": {
+        "main": "'S' Names",
+        "second": "for your baby girl",
+      },
+      "none": {
+        "main": "Unique",
+        "second": "names for your baby girl",
+      },
+      "theme": {
+        "main": "Nature",
+        "second": "names for your baby girl",
+      },
+    },
   ],
   "hooks": [
     {

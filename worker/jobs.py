@@ -14,6 +14,8 @@
 # 2.12.1: the reel voice is Eleven v4; reel text sits near the top (14-33%) and the photos keep the child low.
 # 2.12.2: reels have 15 to 30 names (027): a name slide says just the name and shows at least name_hold (3 s, less
 # with many names) so 30 names stay under 85 s; the render makes each slide's source only when a frame needs it.
+# Reel text is bigger: a two-word name is two rows over its meaning, the hook and the closing slide are a big line
+# over a small one (their slide's name / meaning; older reels keep the reel title / follow line).
 import datetime
 import io
 import json

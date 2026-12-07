@@ -1,13 +1,15 @@
 # A name reel's pictures: 9:16 slides (a hook, one per name, a closing line) with a slow zoom, the name rising in as it
 # is spoken, and a transition between slides; encoded with ffmpeg together with the mastered sound (reel_mix.mix).
 #   timeline      when each slide starts / ends and when its voice line begins
-#   text_layers   the text of a slide as separate transparent layers (handle, title, meaning), drawn once
+#   text_layers   the text of a slide as separate transparent layers (handle, big rows, small line), drawn once
 #   frame_at      one RGB frame at time t (the zoomed photo + text, or two slides mid-transition)
 #   render_reel   timeline + layers + frames -> MP4 (H.264 yuv420p, AAC 192k, +faststart), returns the seconds
 # Every frame is cut from a 2160x3840 copy of its photo with a float (sub-pixel) box, so slow zooms glide.
-# Text stays out of the platform's overlay zones: nothing in the top 12%, bottom 25% or right 12%. The name and
-# the meaning sit near the top, between 14% and 33% of the height, with the small @handle just under them, so the
-# child (asked for in the lower half of the photo, see TALL) stays clear of the text.
+# Text stays out of the platform's overlay zones: nothing in the top 12%, bottom 25% or right 12%. The text sits near
+# the top, between 13% and 37% of the height, with the small @handle just under it, so the child (asked for in the
+# lower half of the photo, see TALL) stays clear of the text. Big and short, a small line under it (the owner's
+# reference, 2026-12-07): a two-word name is two big rows over its meaning; the hook is "BIBLICAL" over "names for
+# your baby boy"; the closing slide is "Want more baby names?" over "Please follow us.".
 import collections
 import concurrent.futures
 import os
@@ -23,12 +25,12 @@ from PIL import Image, ImageDraw, ImageFilter
 import fonts
 import reel_mix
 from render import (JobError, LAYOUT, MEANING_TRACK, _largest, _text_w, _tracked_bbox, _track_px, _draw_text,
-                    balanced_lines, fit_meaning, fit_title, fit_to_size)
+                    balanced_lines, fit_to_size)
 from reel_voice import ffmpeg_exe
 
 W, H, FPS = 1080, 1920, 30
 SAFE = {"top": 0.12, "bottom": 0.25, "right": 0.12}
-TEXT_BAND = (0.14, 0.33)
+TEXT_BAND = (0.13, 0.37)
 PAD_AFTER = 0.6
 HOOK_LEAD = 0.3
 TRANSITION = 0.4
@@ -44,6 +46,14 @@ RISE_PX, RISE_S = 40, 0.35          # the name rises 40 px and fades in over 0.3
 MEANING_DELAY = 0.3                 # ... and the meaning fades in this much later
 TEXT_X = (0.07, 0.87)               # text columns (left, right edge) as fractions of the width: clear of the right 12%
 HANDLE_GAP = 0.03                   # the handle row starts this far (fraction of the height) under the text block
+# Text sizes, as shares of the saved name / meaning sizes (Settings > Text); every row still fits the text column.
+NAME_SIZE, NAME_PITCH = 1.5, 1.02   # a name slide: each word of the name on its own row, this far apart (x the size)
+NAME_MEANING_SIZE = 1.2             # ... its meaning under it, letter-spaced like the cards but heavier than their
+NAME_MEANING_WEIGHT = 600           # light 300, so it stays readable over a moving photo
+HOOK_SIZE, CLOSING_SIZE = 1.6, 1.15  # the hook's / the closing slide's big line (up to 2 rows, MAIN_PITCH apart)
+MAIN_PITCH = 1.08
+HOOK_SHRINK = 0.6                   # the hook's big line stays on one row down to this share of its size
+SECOND_SIZE, SECOND_WEIGHT = 1.35, 700  # their small line under it: the meaning font, bold
 SHADOW = (0, 0, 0, 120)             # the cards' soft shadow
 THREADS = max(1, min(6, (os.cpu_count() or 2) - 2))
 LOOKAHEAD = 8
@@ -56,8 +66,8 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 class SlideMedia:
     kind: str            # "hook" | "name" | "closing"
     photo: "Image.Image"  # any size; fitted to 2160x3840 once
-    title: str           # hook: the hook title; name: the name; closing: the follow line
-    meaning: str         # name slides only, else ""
+    title: str           # the big text: the name, or the hook's / closing slide's main line
+    meaning: str         # the small line under it: the name's meaning, or the second line ("" = none)
     voice_seconds: float
 
 
@@ -172,18 +182,31 @@ def _draw(parts):
     return out
 
 
-def _wrap_title(font_id, text, px, max_w, max_lines=3):
-    """(font, lines) for a long title (the hook / the follow line): the most lines up to 3 that let it keep a big size."""
-    load = lambda s: fonts.load_safe(font_id, LAYOUT["titleWeight"], s)
-    words = text.split() or [text]
-    for n in range(1, min(max_lines, len(words)) + 1):
-        fits = lambda s: max(_text_w(load(s), ln) for ln in balanced_lines(load(s), words, n)) <= max_w
-        size = _largest(fits, LAYOUT["minPx"], int(px))
+def _fit_rows(font_id, rows, px, max_w):
+    """The title font at the largest size up to px where every row fits max_w (all rows one size)."""
+    load = lambda s: fonts.load_safe(font_id, LAYOUT["titleWeight"], s)  # noqa: E731
+    size = _largest(lambda s: max(_text_w(load(s), r) for r in rows) <= max_w, LAYOUT["minPx"], int(px))
+    return load(size or LAYOUT["minPx"])
+
+
+def _fit_wrapped(font_id, weight, text, px, max_w, max_lines=2, shrink_first=LAYOUT["meaningShrinkFirst"], track=0.0):
+    """(font, lines) for a line that may wrap (like the front card's title): one line, shrinking to shrink_first of
+    px; then 2 to max_lines balanced lines in that size range; then smaller on the most lines. `track`: letter
+    spacing in em, counted in every width."""
+    load = lambda s: fonts.load_safe(font_id, weight, s)  # noqa: E731
+    words = text.split() or [""]
+    floor = max(LAYOUT["minPx"], int(px * shrink_first))
+    most = max(1, min(max_lines, len(words)))
+
+    def fits(n):
+        return lambda s: max(_text_w(load(s), ln, track) for ln in balanced_lines(load(s), words, n, track)) <= max_w
+
+    for n in range(1, most + 1):
+        size = _largest(fits(n), floor, int(px))
         if size:
-            return load(size), balanced_lines(load(size), words, n)
-    n = min(max_lines, len(words))
-    size = LAYOUT["minPx"]
-    return load(size), balanced_lines(load(size), words, n)
+            return load(size), balanced_lines(load(size), words, n, track)
+    size = _largest(fits(most), LAYOUT["minPx"], floor - 1) or LAYOUT["minPx"]
+    return load(size), balanced_lines(load(size), words, most, track)
 
 
 def _centered(lines, font, y, cx, track=0.0, line_pitch=None, gap_first=None):
@@ -207,26 +230,37 @@ def _top(parts):
 
 
 def text_layers(slide, style, handle):
-    """(base, title, meaning) Placed layers (title / meaning may be None): base = the handle, always shown."""
+    """(base, title, meaning) Placed layers (meaning may be None): base = the handle (always shown), title = the big
+    rows, meaning = the small line under them (a name's meaning, or the hook's / closing slide's second line).
+    The name and the hook's big line are in capitals when the title font is shown in capitals; the closing slide's
+    big line keeps its case ("Want more baby names?"). A block taller than the band shrinks as a whole."""
     cx = (TEXT_X[0] + TEXT_X[1]) / 2 * W
     max_w = (TEXT_X[1] - TEXT_X[0]) * W
     band_top, band_bottom = TEXT_BAND[0] * H, TEXT_BAND[1] * H
     room = (band_bottom - band_top) * 0.96
-    caps = fonts.caps(style.title_font)
-    title = slide.title.upper() if caps else slide.title
+    main = " ".join(slide.title.split())
+    second = " ".join((slide.meaning or "").split())
+    if fonts.caps(style.title_font) and slide.kind != "closing":
+        main = main.upper()
     scale = 1.0
     while True:
         if slide.kind == "name":
-            tf = fit_title(style.title_font, title, style.title_size * scale, max_w)
-            tparts = _centered([title], tf, 0, cx)
-            mf, lines = fit_meaning(style.meaning_font, slide.meaning, style.meaning_size * scale, max_w) if slide.meaning else (None, [])
-            mparts = []
-            if lines:
-                mparts = _centered(lines, mf, tparts[0]["bb"][3] + W * LAYOUT["gap"] * scale, cx, MEANING_TRACK)
+            rows = main.split() or [main]   # "MATTHEW CALEB" -> MATTHEW / CALEB, one size
+            tf = _fit_rows(style.title_font, rows, style.title_size * NAME_SIZE * scale, max_w)
+            tparts = _centered(rows, tf, 0, cx, line_pitch=tf.size * NAME_PITCH)
+            px, track = style.meaning_size * NAME_MEANING_SIZE * scale, MEANING_TRACK
+            mf, lines = (_fit_wrapped(style.meaning_font, NAME_MEANING_WEIGHT, second, px, max_w, LAYOUT["meaningMaxLines"],
+                                      track=track) if second else (None, []))
         else:
-            tf, lines = _wrap_title(style.title_font, title, style.title_size * 1.1 * scale, max_w)
-            tparts = _centered(lines, tf, 0, cx, line_pitch=tf.size * 1.08)
-            mparts = []
+            hook = slide.kind == "hook"
+            # an older reel's hook / closing slide has one long line and no second one: it may take 3 rows
+            tf, rows = _fit_wrapped(style.title_font, LAYOUT["titleWeight"], main,
+                                    style.title_size * (HOOK_SIZE if hook else CLOSING_SIZE) * scale, max_w,
+                                    2 if second else 3, HOOK_SHRINK if hook else LAYOUT["meaningShrinkFirst"])
+            tparts = _centered(rows, tf, 0, cx, line_pitch=tf.size * MAIN_PITCH)
+            px, track = style.meaning_size * SECOND_SIZE * scale, 0.0
+            mf, lines = _fit_wrapped(style.meaning_font, SECOND_WEIGHT, second, px, max_w) if second else (None, [])
+        mparts = _centered(lines, mf, _bottom(tparts) + W * LAYOUT["gap"] * scale, cx, track) if lines else []
         both = tparts + mparts
         height = _bottom(both) - _top(both)
         if height <= room or scale < 0.3:
@@ -276,8 +310,9 @@ def _slide_frame(i, t, segs, slides, layers, sources):
         return img
     base, title, meaning = ly
     _paste(img, base)
-    if slides[i].kind == "hook":
+    if slides[i].kind == "hook":   # the first thing seen: all of it from the first frame
         _paste(img, title)
+        _paste(img, meaning)
     else:
         e = reveal_alpha(t, seg.voice_at)
         _paste(img, title, e, RISE_PX * (1 - e))

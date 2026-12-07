@@ -10,7 +10,7 @@ import { activePack } from "@/packs";
 import { isLetter } from "@/lib/series/letter";
 import { reelCaption } from "./caption";
 import { reelNamesDeps } from "./names";
-import { NO_VOICE, REEL_NAMES_MIN, reelNameCount, spokenFor, type ReelSlidePlan } from "./plan";
+import { joinLines, NO_VOICE, REEL_NAMES_MIN, reelNameCount, spokenFor, type ReelSlidePlan } from "./plan";
 import { reelPrompts } from "./prompts";
 
 export interface CreateReelInput {
@@ -91,13 +91,18 @@ export async function createReelCore(sb: SupabaseClient, input: CreateReelInput)
   // 3. The reel and its slides (the names + 2).
   const reels = activePack().reels;
   const title = reels.hookTitle({ gender: input.gender, letter, nameTheme }).slice(0, 120);
-  const follow = pick(reels.followLines);
+  // The hook and closing slides show two lines (big, then small; the PC draws them from the slide's name and meaning)
+  // and say them as one line.
+  const hook = reels.hookLines({ gender: input.gender, letter, nameTheme });
+  const closing = pick(reels.follows);
+  const follow = joinLines(closing).slice(0, 120);
   const photos = reelPrompts(theme, input.gender, age, count, reelId);
   const plan: ReelSlidePlan[] = photos.map((p) => {
     const n = p.kind === "name" ? names[p.position - 1] : null;
+    const lines = p.kind === "hook" ? hook : p.kind === "closing" ? closing : null;
     return {
-      ...p, name_id: n?.id ?? null, name: n?.name ?? null, meaning: n?.meaning ?? null,
-      spoken: spokenFor(p.kind, { title, follow, name: n?.name }, reels),
+      ...p, name_id: n?.id ?? null, name: n?.name ?? lines?.main ?? null, meaning: n?.meaning ?? lines?.second ?? null,
+      spoken: spokenFor(p.kind, { title: joinLines(hook), follow, name: n?.name }, reels),
     };
   });
   const { error: reelError } = await sb.from("name_reels").insert({

@@ -35,19 +35,23 @@ def parse_args(argv=None):
     p.add_argument("--gender", choices=("girl", "boy"), default="girl")
     p.add_argument("--letter", default="", help="only names that start with this letter")
     p.add_argument("--names", type=int, default=15, help="how many names (default 15; the app allows 15 to 30)")
+    p.add_argument("--style", choices=("two-word", "single"), default="two-word", help="two-word names (default) or single names")
     p.add_argument("--env", default=os.path.join(HERE, "worker.env"), help="the worker.env to read (default: next to this script)")
     return p.parse_args(argv)
 
 
-def hook_line(gender, letter):
-    return "Unique baby %s names that start with %s" % (gender, letter) if letter else "Unique baby %s names" % gender
+def hook_lines(gender, letter):
+    """The hook's big line and small line, as the app makes them (packs/unique-names/reels.ts)."""
+    if letter:
+        return "'%s' Names" % letter.upper(), "for your baby %s" % gender
+    return "Unique", "names for your baby %s" % gender
 
 
-def pick_names(supa, gender, letter, count):
-    q = "select=name,meaning&status=eq.available&style=eq.single&gender=eq.%s&meaning=not.is.null&limit=200" % gender
+def pick_names(supa, gender, letter, count, style="two-word"):
+    q = "select=name,meaning&status=eq.available&style=eq.%s&gender=eq.%s&meaning=not.is.null&limit=200" % (style, gender)
     if letter:
         q += "&name=ilike.%s" % urllib.parse.quote(letter[:1] + "*", safe="*")
-    rows = [r for r in supa.select("names", q) if (r.get("meaning") or "").strip() and " " not in r["name"].strip()]
+    rows = [r for r in supa.select("names", q) if (r.get("meaning") or "").strip()]
     if not rows:
         raise Fail("No available %s names%s with a meaning were found." % (gender, " starting with " + letter.upper() if letter else ""))
     random.shuffle(rows)
@@ -97,7 +101,7 @@ def main(argv=None):
     settings = rows[0]
     style = text_style(settings)
     handle = name_reels.page_handle(settings)
-    names = pick_names(supa, args.gender, letter, count)
+    names = pick_names(supa, args.gender, letter, count, args.style)
     prompts = newest_prompts(supa)
     print("names: %s" % ", ".join(n["name"] for n in names))
     phase("read the database")
@@ -120,12 +124,13 @@ def main(argv=None):
 
     # voice
     eleven = reel_voice.ElevenLabs(cfg["ELEVENLABS_API_KEY"].strip())
-    lines = [("hook", hook_line(args.gender, letter), "")]
+    lines = [("hook",) + hook_lines(args.gender, letter)]
     lines += [("name", n["name"].strip(), n["meaning"].strip()) for n in names]
-    lines += [("closing", "Follow for more baby names.", "")]
+    lines += [("closing", "Want more baby names?", "Please follow us.")]
     slides, wavs = [], []
     for (kind, title, meaning), photo in zip(lines, photos):
-        spoken = title if kind != "name" else "%s." % title  # a name slide says just the name; the meaning is on screen
+        # a name slide says just the name (the meaning is on screen); the hook and the closing slide say both lines
+        spoken = "%s." % title if kind == "name" else ("%s %s" % (title, meaning)).replace("'", "")
         wav = reel_voice.mp3_to_wav48(eleven.speak(args.voice, spoken))
         wavs.append(wav)
         slides.append(reel_video.SlideMedia(kind, photo, title, meaning, reel_voice.wav_seconds(wav)))

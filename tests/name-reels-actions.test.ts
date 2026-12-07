@@ -96,10 +96,13 @@ describe("createReelAction", () => {
     const slides = inserts("name_reel_slides")[0] as Record<string, unknown>[];
     expect(slides.map((s) => [s.position, s.kind])).toEqual([[0, "hook"], ...first(15).map((_, i) => [i + 1, "name"]), [16, "closing"]]);
     for (const s of slides) { expect(s.reel_id).toBe(REQ); expect(String(s.prompt)).toContain(VERTICAL); expect(String(s.prompt)).not.toContain("square frame"); expect(s.say_as).toBeNull(); }
-    expect(slides[0].spoken).toBe("Unique baby girl names that start with S");
+    // the hook and closing slides keep their two screen lines in name / meaning (big, then small) and say them as one
+    expect(slides[0]).toMatchObject({ name: "'S' Names", meaning: "for your baby girl", spoken: "S Names for your baby girl", name_id: null });
     // the voice says just the name; the meaning is kept for the screen
     expect(slides[1]).toMatchObject({ name_id: NAMES[0].id, name: NAMES[0].name, meaning: NAMES[0].meaning, spoken: `${NAMES[0].name}.` });
     expect(slides[16].spoken).toBe(reelRow.follow_line);
+    expect(slides[16].name_id).toBeNull();
+    expect(`${slides[16].name} ${slides[16].meaning}`).toBe(reelRow.follow_line);
     const claim = updates("names")[0];
     expect(op(claim, "in")![2]).toEqual(first(15).map((n) => n.id));
     expect(op(claim, "is")).toEqual(["is", "name_reel_id", null]);

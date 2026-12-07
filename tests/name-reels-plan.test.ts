@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCoverPrompt, buildCtaPrompt, buildPrompt, sessionShots, pickSubject, type ThemePromptFields } from "@/lib/planner";
 import { packById } from "@/packs";
-import { REEL_NAMES_MAX, REEL_NAMES_MIN, VERTICAL, isReelNameCount, reelNameCount, sayAsProblem, spokenFor, toVertical } from "@/lib/name-reels/plan";
+import { REEL_NAMES_MAX, REEL_NAMES_MIN, VERTICAL, isReelNameCount, joinLines, reelNameCount, sayAsProblem, spokenFor, toVertical } from "@/lib/name-reels/plan";
 import { reelPrompts } from "@/lib/name-reels/prompts";
 import type { ThemeRow } from "@/lib/db/types";
 
@@ -110,8 +110,23 @@ describe("pack reel texts", () => {
     expect(UN.nameLine("Sienna")).toBe("Sienna.");
     expect(NN.nameLine("Arlo")).toBe("Arlo.");
   });
-  it("both packs have 6 follow lines", () => {
-    expect(UN.followLines).toHaveLength(6);
-    expect(NN.followLines).toHaveLength(6);
+  it("both packs have 6 closing pairs (a big line and a small line)", () => {
+    for (const p of [UN, NN]) {
+      expect(p.follows).toHaveLength(6);
+      for (const f of p.follows) { expect(f.main.length).toBeGreaterThan(0); expect(f.second.length).toBeGreaterThan(0); expect(joinLines(f).length).toBeLessThanOrEqual(120); }
+    }
+    expect(UN.follows[0]).toEqual({ main: "Want more baby names?", second: "Please follow us." });
+  });
+  it("hook lines: the topic big, who it is for small (like the owner's reference)", () => {
+    expect(UN.hookLines({ gender: "boy", nameTheme: "Biblical" })).toEqual({ main: "Biblical", second: "names for your baby boy" });
+    expect(UN.hookLines({ gender: "girl", nameTheme: " Nature  names " })).toEqual({ main: "Nature", second: "names for your baby girl" });
+    expect(UN.hookLines({ gender: "girl", letter: "s" })).toEqual({ main: "'S' Names", second: "for your baby girl" });
+    expect(UN.hookLines({ gender: "boy" })).toEqual({ main: "Unique", second: "names for your baby boy" });
+    expect(NN.hookLines({ gender: "girl" })).toEqual({ main: "Baby Girl Names", second: "parents love" });
+  });
+  it("joinLines says the two lines as one, 'S' as S, apostrophes kept", () => {
+    expect(joinLines({ main: "Biblical", second: "names for your baby boy" })).toBe("Biblical names for your baby boy");
+    expect(joinLines({ main: "'S' Names", second: "for your baby girl" })).toBe("S Names for your baby girl");
+    expect(joinLines({ main: "More names are coming", second: "Follow so you don't miss them." })).toBe("More names are coming Follow so you don't miss them.");
   });
 });
