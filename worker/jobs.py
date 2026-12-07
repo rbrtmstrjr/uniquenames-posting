@@ -12,6 +12,8 @@
 # 2.12.0: Name Reels (026): kind 'reel' is one step of a slideshow reel (name_reels.ReelSteps: sample, voice, photo, music,
 # render), after the cards; the idle path also runs the storage cleanup of posted reels, at most once an hour.
 # 2.12.1: the reel voice is Eleven v4; reel text sits near the top (14-33%) and the photos keep the child low.
+# 2.12.2: reels have 15 to 30 names (027): a name slide says just the name and shows at least name_hold (3 s, less
+# with many names) so 30 names stay under 85 s; the render makes each slide's source only when a frame needs it.
 import datetime
 import io
 import json
@@ -28,7 +30,7 @@ import photo_look
 from render import JobError, card_layout, detail_line, slugify, text_style
 from supa import SupaError
 
-VERSION = "2.12.1"
+VERSION = "2.12.2"
 BUCKET = "cards"
 COMFY_CLOSED = "ComfyUI is closed. Open ComfyUI Desktop on your PC, then press Retry."
 NO_NET_SAVE = "Couldn't reach the internet to save this card. Press Retry."

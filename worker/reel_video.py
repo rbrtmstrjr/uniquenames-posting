@@ -8,6 +8,7 @@
 # Text stays out of the platform's overlay zones: nothing in the top 12%, bottom 25% or right 12%. The name and
 # the meaning sit near the top, between 14% and 33% of the height, with the small @handle just under them, so the
 # child (asked for in the lower half of the photo, see TALL) stays clear of the text.
+import collections
 import concurrent.futures
 import os
 import queue
@@ -32,6 +33,8 @@ PAD_AFTER = 0.6
 HOOK_LEAD = 0.3
 TRANSITION = 0.4
 MAX_SECONDS = 85.0
+NAME_HOLD_MAX = 3.0                 # a name slide (its voice says just the name) shows this long, or its voice + PAD_AFTER
+NAMES_BUDGET = 72.0                 # ... but all name slides together aim at this: 30 names show 2.4 s each (about 80 s)
 TAIL = 2.0                          # the last slide holds this long for the music to ring out
 TRANSITIONS = ("crossfade", "swipe_up", "zoom_through")
 SRC_W, SRC_H = 2 * W, 2 * H
@@ -72,13 +75,24 @@ def smoothstep(p):
     return p * p * (3 - 2 * p)
 
 
+def name_hold(slides):
+    """How long a name slide shows at least: NAME_HOLD_MAX, less when many names share NAMES_BUDGET."""
+    n = sum(1 for s in slides if s.kind == "name")
+    return min(NAME_HOLD_MAX, NAMES_BUDGET / n) if n else NAME_HOLD_MAX
+
+
 def timeline(slides):
     """([Segment], total seconds). Slide k starts TRANSITION before slide k-1 ends; a slide lasts its lead (hook only)
-    + voice + PAD_AFTER + TRANSITION; the last one holds TAIL longer (the total includes it)."""
+    + voice + PAD_AFTER + TRANSITION, a name slide at least name_hold + TRANSITION (its meaning is read on screen);
+    the last one holds TAIL longer (the total includes it)."""
     segs, start = [], 0.0
+    hold = name_hold(slides)
     for i, s in enumerate(slides):
         lead = HOOK_LEAD if s.kind == "hook" else 0.0
-        end = start + lead + float(s.voice_seconds) + PAD_AFTER + TRANSITION
+        body = float(s.voice_seconds) + PAD_AFTER
+        if s.kind == "name":
+            body = max(body, hold)
+        end = start + lead + body + TRANSITION
         if i == len(slides) - 1:
             end += TAIL
         segs.append(Segment(i, start, end, start + lead, TRANSITIONS[(i - 1) % len(TRANSITIONS)] if i else None))
@@ -104,6 +118,26 @@ def reveal_alpha(t, at, seconds=RISE_S):
 def prepare_source(photo):
     """The photo fitted once to the 2160x3840 source every frame is cut from."""
     return fit_to_size(photo.convert("RGB"), SRC_W, SRC_H)
+
+
+class LazySources:
+    """The slides' 2160x3840 sources, each made when a frame first needs it; only the last KEEP are held (a 30-name
+    reel would otherwise hold 32 of them, about 800 MB). Safe across the frame threads."""
+    KEEP = 4
+
+    def __init__(self, slides):
+        self.slides = slides
+        self.made = collections.OrderedDict()
+        self.lock = threading.Lock()
+
+    def __getitem__(self, i):
+        with self.lock:
+            if i not in self.made:
+                self.made[i] = prepare_source(self.slides[i].photo)
+                while len(self.made) > self.KEEP:
+                    self.made.popitem(last=False)
+            self.made.move_to_end(i)
+            return self.made[i]
 
 
 # ---------------------------------------------------------------- text
@@ -432,7 +466,7 @@ def render_reel(slides, style, handle, audio_wav, out_mp4, log=print):
     """Renders the reel to out_mp4. Returns its length in seconds. JobError if it would pass MAX_SECONDS."""
     segs, total = timeline(slides)
     layers = [text_layers(s, style, handle) for s in slides]
-    sources = [prepare_source(s.photo) for s in slides]
+    sources = LazySources(slides)
     with tempfile.TemporaryDirectory() as d:
         wav = os.path.join(d, "reel.wav")
         with open(wav, "wb") as f:

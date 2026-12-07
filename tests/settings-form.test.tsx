@@ -55,7 +55,8 @@ describe("SettingsForm (shadcn controls)", () => {
 
   it("card text: no font Selects (fonts are picked per post on Today); the preview uses the last-used fonts", () => {
     render(<SettingsForm initial={{ ...initial, title_font: "playfair", meaning_font: "lora" }} />);
-    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+    // the only Select is Settings > Reels "Names per reel"
+    expect(screen.queryAllByRole("combobox").map((c) => c.getAttribute("aria-labelledby"))).toEqual(["reel-name-count-label"]);
     expect(screen.getByText(/Fonts are chosen per post on Today/)).toBeTruthy();
     expect(screen.getByText(/Playfair Display · Lora · Poppins/)).toBeTruthy();
     expect(document.querySelector("link[href*='fonts.googleapis.com']")).toBeTruthy();
@@ -214,6 +215,34 @@ describe("SettingsForm: front card", () => {
   });
 });
 
+
+describe("SettingsForm: names per reel (027)", () => {
+  const select = () => screen.getByRole("combobox", { name: "Names per reel" }) as HTMLButtonElement;
+  const save = () => screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement;
+
+  it("shows Random (15 to 30) when none is saved, and Save sends null", async () => {
+    render(<SettingsForm initial={{ ...initial, reel_name_count: null }} />);
+    expect(select().textContent).toContain("Random (15 to 30)");
+    expect(select().disabled).toBe(false);
+    fireEvent.click(save());
+    expect(await captured()).toMatchObject({ reel_name_count: null });
+  });
+
+  it("shows a saved count and sends it back", async () => {
+    render(<SettingsForm initial={{ ...initial, reel_name_count: 24 }} />);
+    expect(select().textContent).toContain("24 names");
+    fireEvent.click(save());
+    expect(await captured()).toMatchObject({ reel_name_count: 24 });
+  });
+
+  it("before 027: disabled, with the migration to run; never sent", async () => {
+    render(<SettingsForm initial={initial} />);
+    expect(select().disabled).toBe(true);
+    expect(screen.getByText(/027_reel_name_count\.sql/)).toBeTruthy();
+    fireEvent.click(save());
+    expect(await captured()).not.toHaveProperty("reel_name_count");
+  });
+});
 
 describe("SettingsForm: Reels voice", () => {
   const VOICE = "AbCdEf1234567890";

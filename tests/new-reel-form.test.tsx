@@ -73,12 +73,20 @@ describe("NewReelForm", () => {
     expect(sent()).not.toHaveProperty("letter");
   });
 
+  it("says how many names Settings > Reels gives (a count, or Random)", () => {
+    render(<NewReelForm themes={themes} hasVoice nameCount={22} />);
+    expect(screen.getByText(/^22 names, each one read aloud/)).toBeTruthy();
+    cleanup();
+    render(<NewReelForm themes={themes} hasVoice nameCount={null} />);
+    expect(screen.getByText(/^15 to 30 names \(Random\), each one read aloud/)).toBeTruthy();
+  });
+
   it("shows the waiting text while it runs, and a failed press can be repeated with the same request id", async () => {
     let finish: (r: { ok: false; error: string }) => void = () => {};
     createReelAction.mockImplementationOnce(() => new Promise((res) => { finish = res as typeof finish; }) as never);
     render(<NewReelForm themes={themes} hasVoice />);
     fireEvent.click(generate());
-    expect(await screen.findByText("Picking 8 names… this can take up to 3 minutes.")).toBeTruthy();
+    expect(await screen.findByText("Picking 15 to 30 names… this can take up to 3 minutes.")).toBeTruthy();
     expect(generate().disabled).toBe(true);
     finish({ ok: false, error: "Nope" });
     await waitFor(() => expect(generate().disabled).toBe(false));

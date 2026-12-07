@@ -13,6 +13,9 @@ Owner decisions (2026-12-06):
   still go in a reel, and image posts ignore reels.
 - **Music:** made on the PC: ACE-Step in ComfyUI, a new instrumental per reel, free, with no copyright claims.
 - **Narration:** a hook, then each name with its meaning, then a follow line. 8 names, about 35–45 seconds.
+  - **Update 2026-12-07 (owner):** 15 to 30 names per reel, set in Settings > Reels (or Random: each reel picks 15 to 30;
+    migration 027). A name slide now says just the name and shows its meaning on screen, so 30 names stay under 85 s;
+    a name slide shows at least 3 s (2.4 s at 30 names). This replaces the 8 names and the "It means" line below.
 - **Voice:** ElevenLabs. The design was approved ("Looks good").
 
 This is a new feature. It shares nothing in the database with the Reels removed on 2026-12-06 (025), and its names

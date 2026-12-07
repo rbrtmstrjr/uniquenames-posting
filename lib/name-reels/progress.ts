@@ -1,7 +1,6 @@
 // Name Reels: how far a reel is (pure and client-safe). The PC works in this order: the voice lines, the photos, the
 // music, then the video.
 import type { NameReelFbState, NameReelRow, NameReelSlideRow } from "@/lib/db/types";
-import { REEL_SLIDES } from "./plan";
 
 export type ReelStep = "voice" | "photos" | "music" | "video";
 export const STEP_LABEL: Record<ReelStep, string> = { voice: "voice", photos: "photos", music: "music", video: "video" };
@@ -18,13 +17,15 @@ export interface ReelProgress {
   step: ReelStep | null;
 }
 
+/** How far a reel is. `slides` are all of the reel's slides (a reel has as many as its names + 2). */
 export function reelProgress(reel: ReelProgressInput, slides: ProgressSlide[]): ReelProgress {
+  const total = slides.length;
   const voice = slides.filter((s) => !!s.voice_path).length;
   const photos = slides.filter((s) => !!s.photo_path).length;
   const music = !!reel.music_path;
   const video = !!reel.video_path;
-  const step: ReelStep | null = voice < REEL_SLIDES ? "voice" : photos < REEL_SLIDES ? "photos" : !music ? "music" : !video ? "video" : null;
-  return { voice, photos, total: REEL_SLIDES, music, video, step };
+  const step: ReelStep | null = !total || voice < total ? "voice" : photos < total ? "photos" : !music ? "music" : !video ? "video" : null;
+  return { voice, photos, total, music, video, step };
 }
 
 /**

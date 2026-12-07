@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCoverPrompt, buildCtaPrompt, buildPrompt, sessionShots, pickSubject, type ThemePromptFields } from "@/lib/planner";
 import { packById } from "@/packs";
-import { REEL_NAMES, VERTICAL, sayAsProblem, spokenFor, toVertical } from "@/lib/name-reels/plan";
+import { REEL_NAMES_MAX, REEL_NAMES_MIN, VERTICAL, isReelNameCount, reelNameCount, sayAsProblem, spokenFor, toVertical } from "@/lib/name-reels/plan";
 import { reelPrompts } from "@/lib/name-reels/prompts";
 import type { ThemeRow } from "@/lib/db/types";
 
@@ -38,31 +38,50 @@ describe("toVertical", () => {
 });
 
 describe("reelPrompts", () => {
-  it("plans a hook, the names and a closing slide, all vertical, with stable seeds", () => {
-    const plan = reelPrompts(theme, "girl", "random", REEL_NAMES, "reel-1");
-    expect(plan.map((p) => p.kind)).toEqual(["hook", ...Array(REEL_NAMES).fill("name"), "closing"]);
-    expect(plan.map((p) => p.position)).toEqual([...Array(REEL_NAMES + 2).keys()]);
-    for (const p of plan) { expect(p.prompt).toContain(VERTICAL); expect(p.prompt).not.toContain("square frame"); }
-    expect(plan.map((p) => p.seed)).toEqual(reelPrompts(theme, "girl", "random", REEL_NAMES, "reel-1").map((p) => p.seed));
-    expect(new Set(plan.map((p) => p.seed)).size).toBe(plan.length);
-    expect(plan[0].shot).toMatch(/^front card: /);
-    expect(plan[9].shot).toMatch(/^closing card: /);
+  it("plans a hook, the names and a closing slide, all vertical, with stable seeds (15 and 30 names)", () => {
+    for (const n of [REEL_NAMES_MIN, REEL_NAMES_MAX]) {
+      const plan = reelPrompts(theme, "girl", "random", n, "reel-1");
+      expect(plan.map((p) => p.kind)).toEqual(["hook", ...Array(n).fill("name"), "closing"]);
+      expect(plan.map((p) => p.position)).toEqual([...Array(n + 2).keys()]);
+      for (const p of plan) { expect(p.prompt).toContain(VERTICAL); expect(p.prompt).not.toContain("square frame"); }
+      expect(plan.map((p) => p.seed)).toEqual(reelPrompts(theme, "girl", "random", n, "reel-1").map((p) => p.seed));
+      expect(new Set(plan.map((p) => p.seed)).size).toBe(plan.length);
+      expect(plan[0].shot).toMatch(/^front card: /);
+      expect(plan[n + 1].shot).toMatch(/^closing card: /);
+    }
   });
   it("works for a fixed age and for a page without front-card poses", () => {
-    expect(reelPrompts(theme, "girl", "3", REEL_NAMES, "reel-2")).toHaveLength(10);
+    expect(reelPrompts(theme, "girl", "3", REEL_NAMES_MAX, "reel-2")).toHaveLength(REEL_NAMES_MAX + 2);
     expect(packById("name-nest").cards.cover).toBeUndefined();
   });
 });
 
 describe("spokenFor", () => {
-  it("says the title, the name line and the follow line", () => {
+  it("says the title, just the name, and the follow line", () => {
     expect(spokenFor("hook", { title: "Unique baby girl names" }, UN)).toBe("Unique baby girl names");
-    expect(spokenFor("name", { name: "Sienna", meaning: "orange-red" }, UN)).toBe("Sienna. It means orange-red.");
+    expect(spokenFor("name", { name: "Sienna" }, UN)).toBe("Sienna.");
     expect(spokenFor("closing", { follow: "Follow for more baby names." }, UN)).toBe("Follow for more baby names.");
   });
-  it("uses say-as for the spoken name only, never the meaning", () => {
-    expect(spokenFor("name", { name: "Saoirse", meaning: "freedom", sayAs: "SEER-sha" }, UN)).toBe("SEER-sha. It means freedom.");
-    expect(spokenFor("name", { name: "Saoirse", meaning: "freedom", sayAs: "  " }, UN)).toBe("Saoirse. It means freedom.");
+  it("uses say-as for the spoken name; a blank say-as falls back to the spelling", () => {
+    expect(spokenFor("name", { name: "Saoirse", sayAs: "SEER-sha" }, UN)).toBe("SEER-sha.");
+    expect(spokenFor("name", { name: "Saoirse", sayAs: "  " }, UN)).toBe("Saoirse.");
+  });
+});
+
+describe("names per reel", () => {
+  it("takes a saved count of 15 to 30", () => {
+    expect(reelNameCount(15)).toBe(15);
+    expect(reelNameCount(30)).toBe(30);
+    for (const n of [15, 22, 30]) expect(isReelNameCount(n)).toBe(true);
+    for (const n of [14, 31, 8, 20.5, "20", null, undefined]) expect(isReelNameCount(n)).toBe(false);
+  });
+  it("Random (null), nothing saved, or a bad value picks 15 to 30, every count possible", () => {
+    expect(reelNameCount(null, () => 0)).toBe(15);
+    expect(reelNameCount(undefined, () => 0.999999)).toBe(30);
+    expect(reelNameCount(8, () => 0.5)).toBe(23);
+    const seen = new Set(Array.from({ length: 16 }, (_, i) => reelNameCount(null, () => i / 16)));
+    expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: 16 }, (_, i) => 15 + i));
+    expect(reelNameCount(null, () => 1)).toBe(30); // a generator that returns 1 still stays in range
   });
 });
 
@@ -87,10 +106,9 @@ describe("pack reel texts", () => {
     expect(NN.hookTitle({ gender: "boy", nameTheme: "Nature" })).toBe("Baby boy names: Nature");
     expect(NN.hookTitle({ gender: "boy" })).toBe("Baby boy names parents love");
   });
-  it("nameLine drops a trailing period and keeps the case", () => {
-    expect(UN.nameLine("Sienna", "orange-red.")).toBe("Sienna. It means orange-red.");
-    expect(UN.nameLine("Arlo", "Peak of the hill")).toBe("Arlo. It means Peak of the hill.");
-    expect(NN.nameLine("Arlo", "peak ")).toBe("Arlo. It means peak.");
+  it("nameLine says just the name (the meaning is on screen only)", () => {
+    expect(UN.nameLine("Sienna")).toBe("Sienna.");
+    expect(NN.nameLine("Arlo")).toBe("Arlo.");
   });
   it("both packs have 6 follow lines", () => {
     expect(UN.followLines).toHaveLength(6);

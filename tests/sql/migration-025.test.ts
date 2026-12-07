@@ -22,6 +22,7 @@ const m025raw = read("supabase", "migrations", "025_remove_reels.sql");
 const m025 = stripSupabase(m025raw);
 const m026raw = read("supabase", "migrations", "026_name_reels.sql");
 const m026 = stripSupabase(m026raw);
+const m027raw = read("supabase", "migrations", "027_reel_name_count.sql");
 const SIG = "public.claim_next_job(boolean, boolean, boolean)";
 const REEL_TABLES = ["reel_scenes", "reels", "reel_themes", "reel_voices"];
 const REEL_FUNCTIONS = ["reel_next_step", "claim_next_reel_step", "claim_next_voice_sample", "claim_next_theme_preview", "requeue_stuck_reels"];
@@ -115,7 +116,8 @@ async function reelLeftovers(db: PGlite) {
     columns: await rows(db, `select table_name, column_name from information_schema.columns where table_schema = 'public'
       and (table_name ~ '${OLD_TABLE_RE}' or column_name = any($1)) order by 1, 2`, [OLD_SETTINGS_COLUMNS]),
     constraints: await rows(db, `select conname from pg_constraint where connamespace = 'public'::regnamespace
-      and (conname ~ '${OLD_TABLE_RE}' or conname like 'settings\_reel\_%') order by 1`),
+      and (conname ~ '${OLD_TABLE_RE}' or conname like 'settings\_reel\_%')
+      and conname <> 'settings_reel_name_count_check' order by 1`), // 027's names-per-reel check is new, not a leftover
     functions: await rows(db, `select p.oid::regprocedure::text f from pg_proc p where p.pronamespace = 'public'::regnamespace
       and (p.proname ~ '^(${OLD_FUNCTION_RE})$' or p.prosrc ~ '(${OLD_FUNCTION_RE})') order by 1`),
     triggers: await rows(db, `select tgname from pg_trigger where not tgisinternal and tgrelid::regclass::text ~ '${OLD_TABLE_RE}'`),
@@ -295,6 +297,7 @@ describe("fresh schema.sql matches the live database + 025", () => {
     const live = await liveDb();
     await live.exec(m025);
     await live.exec(m026);
+    await live.exec(stripSupabase(m027raw));
     const want = await shape(live);
     expect(want.functions.map((f) => f.proname)).toContain("claim_next_job");
     expect(await reelLeftovers(await freshDb())).toEqual(NO_LEFTOVERS);
@@ -305,12 +308,13 @@ describe("fresh schema.sql matches the live database + 025", () => {
     const live = await supabaseLiveDb();
     await live.exec(m025raw);
     await live.exec(m026raw);
+    await live.exec(m027raw);
     const fresh = await supabaseFreshDb();
     expect(await supabaseShape(fresh)).toEqual(await supabaseShape(live));
     expect(await rows(fresh, `select id from storage.buckets order by 1`)).toEqual([{ id: "cards" }, { id: "name-reels" }]);
   });
 
   it("lists 025 in its header", () => {
-    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/025_remove_reels\.sql then 026_name_reels\.sql/);
+    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/025_remove_reels\.sql, 026_name_reels\.sql then 027_reel_name_count\.sql/);
   });
 });

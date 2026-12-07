@@ -244,8 +244,8 @@ export interface PackShop {
 export interface PackReels {
   /** The hook slide's title (shown and spoken): "Unique baby girl names that start with S" / "Baby boy names: Nature". */
   hookTitle(p: { gender: Gender; letter?: string | null; nameTheme?: string | null }): string;
-  /** A name slide's spoken line: "Sienna. It means orange-red." */
-  nameLine(name: string, meaning: string): string;
+  /** A name slide's spoken line: just the name ("Sienna."); the meaning is shown on screen only (owner 2026-12-07). */
+  nameLine(name: string): string;
   /** Short closing lines ("Follow for more baby names."); one is picked per reel. */
   followLines: readonly string[];
 }

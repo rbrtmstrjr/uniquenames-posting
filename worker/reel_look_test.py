@@ -34,7 +34,7 @@ def parse_args(argv=None):
     p.add_argument("--voice", required=True, help="an ElevenLabs voice ID")
     p.add_argument("--gender", choices=("girl", "boy"), default="girl")
     p.add_argument("--letter", default="", help="only names that start with this letter")
-    p.add_argument("--names", type=int, default=8, help="how many names (default 8)")
+    p.add_argument("--names", type=int, default=15, help="how many names (default 15; the app allows 15 to 30)")
     p.add_argument("--env", default=os.path.join(HERE, "worker.env"), help="the worker.env to read (default: next to this script)")
     return p.parse_args(argv)
 
@@ -125,7 +125,7 @@ def main(argv=None):
     lines += [("closing", "Follow for more baby names.", "")]
     slides, wavs = [], []
     for (kind, title, meaning), photo in zip(lines, photos):
-        spoken = title if kind != "name" else "%s. It means %s." % (title, meaning.rstrip(". "))
+        spoken = title if kind != "name" else "%s." % title  # a name slide says just the name; the meaning is on screen
         wav = reel_voice.mp3_to_wav48(eleven.speak(args.voice, spoken))
         wavs.append(wav)
         slides.append(reel_video.SlideMedia(kind, photo, title, meaning, reel_voice.wav_seconds(wav)))

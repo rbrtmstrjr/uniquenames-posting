@@ -22,7 +22,9 @@ const theme: ThemeRow = {
   outfit: "a tiny cream knitted romper", props: "wicker basket, pampas grass, felt bunny", lighting: "soft warm light", palette: "brown and cream",
   status: "available", sort_order: 1, used_on: null, preview_card_id: null, created_at: "", updated_at: "",
 };
-const NAMES = Array.from({ length: 8 }, (_, i) => ({ id: ID(100 + i), name: `Sia${String.fromCharCode(65 + i)}`, meaning: `meaning ${i}` }));
+const NAMES = Array.from({ length: 30 }, (_, i) => ({ id: ID(100 + i), name: `Sia${i}`, meaning: `meaning ${i}` }));
+/** The names a reel of n takes (pickNames answers the first n). */
+const first = (n: number) => NAMES.slice(0, n);
 const reel = (o: Partial<NameReelRow> = {}): NameReelRow => ({
   id: REEL, created_at: "", updated_at: "", gender: "girl", style: "single", letter: null, name_theme: null, title: "Unique baby girl names", follow_line: "Follow us.",
   theme_id: THEME, subject_age: "random", voice_id: VOICE, status: "ready", version: 3, claimed_at: null, attempts: 0, error: null, music_path: "music/x.flac", music_seed: 1,
@@ -30,11 +32,13 @@ const reel = (o: Partial<NameReelRow> = {}): NameReelRow => ({
   fb_state: null, fb_scheduled_for: null, fb_attempt_at: null, fb_error: null, files_removed_at: null, ...o,
 });
 const slide = (o: Partial<NameReelSlideRow> = {}): NameReelSlideRow => ({
-  id: SLIDE, reel_id: REEL, position: 2, kind: "name", name_id: NAMES[0].id, name: "Saoirse", meaning: "freedom", say_as: null, spoken: "Saoirse. It means freedom.",
+  id: SLIDE, reel_id: REEL, position: 2, kind: "name", name_id: NAMES[0].id, name: "Saoirse", meaning: "freedom", say_as: null, spoken: "Saoirse.",
   prompt: `p ${VERTICAL}`, seed: 77, shot: "s", version: 5, photo_path: "photos/a.jpg", voice_path: "voice/a.mp3", voice_seconds: 2, voice_key: "k", updated_at: "", ...o,
 });
 
-type World = { exists?: boolean; voice?: string | null; reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; reelUpdateSeq?: number[]; files?: Record<string, string[]>;
+type World = { exists?: boolean; voice?: string | null;
+  /** settings.reel_name_count (default 15; null = Random); no027 = the column is not there yet. */ count?: number | null; no027?: boolean;
+  reelRow?: NameReelRow | null; slideRow?: NameReelSlideRow | null; taken?: number; slidesError?: boolean; slideUpdateRows?: number; reelUpdateRows?: number; reelUpdateSeq?: number[]; files?: Record<string, string[]>;
   /** The reel's slides as a list read answers (id, version, voice_path). */ slideList?: Pick<NameReelSlideRow, "id" | "version" | "voice_path">[];
   /** Answers each slide update in turn (default: 1 row). */ slideUpdateSeq?: number[] };
 let w: World = {};
@@ -43,11 +47,14 @@ function world(x: World = {}) {
   w = x;
   fake = fakeSupabase((q) => respond(q));
   respond = (q: Query) => {
-    if (q.table === "settings") return { data: { id: 1, caption_template: "t {gender}", caption_ai: false, elevenlabs_voice_id: "voice" in w ? w.voice : VOICE } };
+    if (q.table === "settings") {
+      return { data: { id: 1, caption_template: "t {gender}", caption_ai: false, elevenlabs_voice_id: "voice" in w ? w.voice : VOICE,
+        ...(w.no027 ? {} : { reel_name_count: "count" in w ? w.count : 15 }) } };
+    }
     if (q.table === "themes") return { data: [theme] };
     if (q.table === "names" && isUpdate(q)) {
       const patch = op(q, "update")![1] as { name_reel_id: string | null };
-      return { data: patch.name_reel_id ? rows(w.taken ?? (op(q, "in") ? 8 : 1)) : rows(1) };
+      return { data: patch.name_reel_id ? rows(w.taken ?? (op(q, "in") ? (op(q, "in")![2] as unknown[]).length : 1)) : rows(1) };
     }
     if (q.table === "names") return { data: op(q, "maybeSingle") ? NAMES[5] : NAMES };
     if (q.table === "name_reels" && op(q, "insert")) return {};
@@ -59,7 +66,7 @@ function world(x: World = {}) {
     if (q.table === "name_reel_slides" && isUpdate(q)) return { data: rows(w.slideUpdateSeq ? (w.slideUpdateSeq.shift() ?? 1) : (w.slideUpdateRows ?? 1)) };
     if (q.table === "name_reel_slides" && op(q, "maybeSingle")) return { data: "slideRow" in w ? w.slideRow : slide() };
     if (q.table === "name_reel_slides" && w.slideList) return { data: w.slideList };
-    if (q.table === "name_reel_slides") return { data: NAMES.map((n, i) => ({ name: n.name, meaning: n.meaning, position: i + 1, kind: "name" })) };
+    if (q.table === "name_reel_slides") return { data: first(15).map((n, i) => ({ name: n.name, meaning: n.meaning, position: i + 1, kind: "name" })) };
     if (q.table.startsWith("storage:")) return { data: (w.files?.[String(q.ops[0][1])] ?? []).map((name) => ({ name })) };
     return undefined;
   };
@@ -74,25 +81,27 @@ beforeEach(() => {
   vi.clearAllMocks();
   pickNames.mockReset(); aiCaption.mockReset(); lock.mockReset();
   lock.mockResolvedValue(null);
-  pickNames.mockResolvedValue({ kind: "ok", nameIds: NAMES.map((n) => n.id), style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
+  pickNames.mockImplementation(async (_d: unknown, item: { name_count: number }) =>
+    ({ kind: "ok", nameIds: first(item.name_count).map((n) => n.id), style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] }));
   aiCaption.mockResolvedValue({ caption: "A caption. #babynames", caption_style: "story", hashtag_set: "#babynames", source: "ai" });
   world();
 });
 
 describe("createReelAction", () => {
-  it("inserts a reel and 10 slides (hook, 8 names, closing) with vertical prompts, then takes the names with an is-null guard", async () => {
+  it("inserts a reel and 17 slides (hook, the 15 names from Settings, closing) with vertical prompts, then takes the names with an is-null guard", async () => {
     expect(await A.createReelAction(input)).toEqual({ ok: true, reelId: REQ });
     const [reelRow] = inserts("name_reels") as Record<string, unknown>[];
     expect(reelRow).toMatchObject({ id: REQ, gender: "girl", style: "single", letter: "S", name_theme: null, title: "Unique baby girl names that start with S", theme_id: THEME, voice_id: VOICE, status: "making", subject_age: "random" });
     expect(typeof reelRow.follow_line).toBe("string");
     const slides = inserts("name_reel_slides")[0] as Record<string, unknown>[];
-    expect(slides.map((s) => [s.position, s.kind])).toEqual([[0, "hook"], ...NAMES.map((_, i) => [i + 1, "name"]), [9, "closing"]]);
+    expect(slides.map((s) => [s.position, s.kind])).toEqual([[0, "hook"], ...first(15).map((_, i) => [i + 1, "name"]), [16, "closing"]]);
     for (const s of slides) { expect(s.reel_id).toBe(REQ); expect(String(s.prompt)).toContain(VERTICAL); expect(String(s.prompt)).not.toContain("square frame"); expect(s.say_as).toBeNull(); }
     expect(slides[0].spoken).toBe("Unique baby girl names that start with S");
-    expect(slides[1]).toMatchObject({ name_id: NAMES[0].id, name: NAMES[0].name, meaning: NAMES[0].meaning, spoken: `${NAMES[0].name}. It means ${NAMES[0].meaning}.` });
-    expect(slides[9].spoken).toBe(reelRow.follow_line);
+    // the voice says just the name; the meaning is kept for the screen
+    expect(slides[1]).toMatchObject({ name_id: NAMES[0].id, name: NAMES[0].name, meaning: NAMES[0].meaning, spoken: `${NAMES[0].name}.` });
+    expect(slides[16].spoken).toBe(reelRow.follow_line);
     const claim = updates("names")[0];
-    expect(op(claim, "in")![2]).toEqual(NAMES.map((n) => n.id));
+    expect(op(claim, "in")![2]).toEqual(first(15).map((n) => n.id));
     expect(op(claim, "is")).toEqual(["is", "name_reel_id", null]);
     expect(patchOf(claim)).toEqual({ name_reel_id: REQ });
     // the caption is saved on the reel; the theme is not marked used
@@ -101,9 +110,39 @@ describe("createReelAction", () => {
     expect(patchOf(release)).toEqual({ claimed_at: null });
     expect(patchOf(captionSave)).toEqual({ caption: "A caption. #babynames", caption_style: "story", hashtag_set: "#babynames" });
     expect(updates("themes")).toHaveLength(0);
-    expect(pickNames.mock.calls[0][1]).toMatchObject({ gender: "girl", style: "single", letter: "S", name_count: 8 });
-    expect(pickNames.mock.calls[0][0].minGood).toBe(8);
+    expect(pickNames.mock.calls[0][1]).toMatchObject({ gender: "girl", style: "single", letter: "S", name_count: 15 });
+    expect(pickNames.mock.calls[0][0].minGood).toBe(15);
     noStatusWrites();
+  });
+
+  it("takes as many names as Settings > Reels says: 30 names make 32 slides", async () => {
+    world({ count: 30 });
+    expect(await A.createReelAction(input)).toEqual({ ok: true, reelId: REQ });
+    const slides = inserts("name_reel_slides")[0] as Record<string, unknown>[];
+    expect(slides).toHaveLength(32);
+    expect(slides[31]).toMatchObject({ position: 31, kind: "closing" });
+    expect(pickNames.mock.calls[0][1]).toMatchObject({ name_count: 30 });
+    expect(pickNames.mock.calls[0][0].minGood).toBe(30);
+    expect(op(updates("names")[0], "in")![2]).toEqual(first(30).map((n) => n.id));
+  });
+
+  it("Random (null) picks 15 to 30 names for each reel", async () => {
+    world({ count: null });
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    try {
+      expect((await A.createReelAction(input)).ok).toBe(true);
+    } finally {
+      random.mockRestore();
+    }
+    expect(pickNames.mock.calls[0][1]).toMatchObject({ name_count: 23 });
+    expect(inserts("name_reel_slides")[0]).toHaveLength(25);
+  });
+
+  it("before 027 runs (no setting yet) a reel gets 15 names, so its slides fit the old position check", async () => {
+    world({ no027: true });
+    expect((await A.createReelAction(input)).ok).toBe(true);
+    expect(pickNames.mock.calls[0][1]).toMatchObject({ name_count: 15 });
+    expect(inserts("name_reel_slides")[0]).toHaveLength(17);
   });
 
   it("a name theme makes the hook title, and a letter and a theme together are refused", async () => {
@@ -133,8 +172,8 @@ describe("createReelAction", () => {
     expect(await A.createReelAction(input)).toEqual({ ok: false, error: "The PC is off." });
   });
 
-  it("drops the reel when fewer than 8 names could be taken", async () => {
-    world({ taken: 7 });
+  it("drops the reel when fewer than all its names could be taken", async () => {
+    world({ taken: 14 });
     expect(await A.createReelAction(input)).toEqual({ ok: false, error: "Some names were just used in another reel. Try again." });
     expect(fake.queries.some((q) => q.table === "name_reels" && q.ops.some((o) => o[0] === "delete"))).toBe(true);
     noStatusWrites();
@@ -170,7 +209,7 @@ describe("editing a reel", () => {
     const s = updates("name_reel_slides")[0];
     expect(patchOf(s)).toEqual({
       name_id: NAMES[5].id, name: NAMES[5].name, meaning: NAMES[5].meaning, say_as: null, voice_path: null, version: 6,
-      spoken: `${NAMES[5].name}. It means ${NAMES[5].meaning}.`,
+      spoken: `${NAMES[5].name}.`,
     });
     expect(s.ops.filter((o) => o[0] === "eq")).toEqual([["eq", "id", SLIDE], ["eq", "version", 5]]);
     reRendered();
@@ -207,12 +246,12 @@ describe("editing a reel", () => {
 
   it("say-as changes the spoken name only, clears the voice and re-renders", async () => {
     expect(await A.setSayAsAction(SLIDE, "SEER-sha")).toEqual({ ok: true });
-    expect(patchOf(updates("name_reel_slides")[0])).toEqual({ say_as: "SEER-sha", voice_path: null, version: 6, spoken: "SEER-sha. It means freedom." });
+    expect(patchOf(updates("name_reel_slides")[0])).toEqual({ say_as: "SEER-sha", voice_path: null, version: 6, spoken: "SEER-sha." });
     reRendered();
   });
   it("say-as null goes back to the spelling; a bad value is refused", async () => {
     expect(await A.setSayAsAction(SLIDE, null)).toEqual({ ok: true });
-    expect(patchOf(updates("name_reel_slides")[0])).toMatchObject({ say_as: null, spoken: "Saoirse. It means freedom." });
+    expect(patchOf(updates("name_reel_slides")[0])).toMatchObject({ say_as: null, spoken: "Saoirse." });
     for (const bad of ["", "x".repeat(61), "Sam 2", "a<b"]) expect((await A.setSayAsAction(SLIDE, bad)).ok).toBe(false);
   });
 
@@ -307,7 +346,7 @@ describe("captions", () => {
     expect(await A.rewriteReelCaptionAction(REEL)).toEqual({ ok: true, caption: "A caption. #babynames" });
     const args = aiCaption.mock.calls[0][0];
     expect(args).toMatchObject({ gender: "girl", style: "single", settings: { caption_ai: true } });
-    expect(args.names).toHaveLength(8);
+    expect(args.names).toHaveLength(15);
     expect(args.avoid).toContain("story");
     expect(args.history.texts[0]).toBe("Old caption.");
     expect(patchOf(updates("name_reels")[0])).toEqual({ caption: "A caption. #babynames", caption_style: "story", hashtag_set: "#babynames" });
@@ -323,7 +362,7 @@ describe("no action writes names.status", () => {
   it("only name_reel_id is ever written on names", async () => {
     pickNames.mockResolvedValue({ kind: "ok", nameIds: [NAMES[5].id], style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
     await A.swapReelNameAction(SLIDE);
-    pickNames.mockResolvedValue({ kind: "ok", nameIds: NAMES.map((n) => n.id), style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
+    pickNames.mockResolvedValue({ kind: "ok", nameIds: first(15).map((n) => n.id), style: "single", usage: { input: 0, output: 0 }, added: [], skipped: [] });
     await A.createReelAction({ ...input, requestId: ID(9) });
     await A.deleteReelAction(REEL);
     expect(updates("names").length).toBeGreaterThan(0);

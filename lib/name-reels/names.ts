@@ -5,7 +5,6 @@ import { judgeNames } from "@/lib/autopilot/judge-names";
 import type { NamesDeps, StockName } from "@/lib/autopilot/names-step";
 import { supabaseRepo, type RepoName } from "@/lib/autopilot/repo";
 import { autopilotSuggest } from "@/lib/autopilot/wiring";
-import { REEL_NAMES } from "./plan";
 import { keepUsNames, usGateOn } from "@/lib/names/us-list";
 
 const PAGE = 1000;
@@ -32,7 +31,7 @@ async function allReelNames(sb: SupabaseClient): Promise<RepoName[]> {
 }
 
 /** The names step's dependencies for a reel: Autopilot's check and AI ideas, the reel stock, and no skipping. */
-export function reelNamesDeps(sb: SupabaseClient, o: { gender: Gender; style: NameStyle; minGood?: number }): NamesDeps {
+export function reelNamesDeps(sb: SupabaseClient, o: { gender: Gender; style: NameStyle; minGood: number }): NamesDeps {
   const base = supabaseRepo(sb);
   return {
     repo: {
@@ -45,7 +44,7 @@ export function reelNamesDeps(sb: SupabaseClient, o: { gender: Gender; style: Na
     judge: judgeNames,
     suggest: autopilotSuggest,
     rng: Math.random,
-    minGood: o.minGood ?? REEL_NAMES,
+    minGood: o.minGood,
     isStock: (n) => isReelStock(n, o.gender, o.style),
   };
 }

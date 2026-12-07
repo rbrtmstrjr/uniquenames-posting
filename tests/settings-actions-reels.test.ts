@@ -19,6 +19,34 @@ function world(settingsError?: (patch: Record<string, unknown>) => { message: st
 }
 beforeEach(() => world());
 
+describe("Settings: names per reel (027)", () => {
+  it("saves 15 to 30, or null for Random", async () => {
+    for (const n of [15, 30, null]) {
+      world();
+      expect(await saveSettingsAction({ ...form, reel_name_count: n })).toEqual({ ok: true });
+      expect(saved()[0]).toMatchObject({ reel_name_count: n });
+    }
+  });
+
+  it.each([14, 31, 8, 20.5])("rejects %j", async (bad) => {
+    expect(await saveSettingsAction({ ...form, reel_name_count: bad })).toEqual({ ok: false, error: "Pick 15 to 30 names per reel, or Random." });
+    expect(saved()).toHaveLength(0);
+  });
+
+  it("does not touch it when the form does not send it", async () => {
+    await saveSettingsAction(form);
+    expect(saved()[0]).not.toHaveProperty("reel_name_count");
+  });
+
+  it("before 027 the rest is saved and the owner is told", async () => {
+    world((p) => ("reel_name_count" in p ? { message: "Could not find the 'reel_name_count' column of 'settings' in the schema cache", code: "PGRST204" } : null));
+    const r = await saveSettingsAction({ ...form, reel_name_count: 20 });
+    expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/027_reel_name_count\.sql/) });
+    expect(saved()).toHaveLength(2);
+    expect(saved()[1]).not.toHaveProperty("reel_name_count");
+  });
+});
+
 describe("Settings: Reels voice", () => {
   it("saves the voice ID (trimmed)", async () => {
     expect(await saveSettingsAction({ ...form, elevenlabs_voice_id: ` ${VOICE} ` })).toEqual({ ok: true });

@@ -89,7 +89,7 @@ class RunnerFlagTest(Base):
         self.assertEqual(self.supa.rpcs, ["claim_next_job"] * 3)
 
     def test_version(self):
-        self.assertEqual(jobs.VERSION, "2.12.1")
+        self.assertEqual(jobs.VERSION, "2.12.2")
 
 
 class BuiltRunnerTest(unittest.TestCase):

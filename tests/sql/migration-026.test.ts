@@ -21,6 +21,7 @@ const m025raw = RAW[RAW.length - 1];
 const m025 = stripSupabase(m025raw);
 const m026raw = read("supabase", "migrations", "026_name_reels.sql");
 const m026 = stripSupabase(m026raw);
+const m027raw = read("supabase", "migrations", "027_reel_name_count.sql");
 const SIG = "public.claim_next_job(boolean, boolean, boolean)";
 const NEW_TABLES = ["name_reels", "name_reel_slides"];
 
@@ -482,9 +483,10 @@ describe("025 run again after 026", () => {
 });
 
 // ------------------------------------------------------------------ schema.sql
-describe("fresh schema.sql matches the live database + 025 + 026", () => {
+describe("fresh schema.sql matches the live database + 025 + 026 (+ 027)", () => {
   it("has the same tables, columns, constraints, indexes, triggers, functions and types", async () => {
     const live = await db026();
+    await live.exec(stripSupabase(m027raw));
     const want = await shape(live);
     expect(want.functions.map((f) => f.proname)).toEqual(expect.arrayContaining(["claim_next_job", "claim_next_name_reel_step", "requeue_stuck_name_reels"]));
     expect(await shape(await freshDb())).toEqual(want);
@@ -493,12 +495,13 @@ describe("fresh schema.sql matches the live database + 025 + 026", () => {
   it("has the same policies, realtime tables, RLS, grants and buckets (with Supabase's blocks)", async () => {
     const live = await supabaseLiveDb();
     await live.exec(m026raw);
+    await live.exec(m027raw);
     const fresh = await supabaseFreshDb();
     expect(await supabaseShape(fresh)).toEqual(await supabaseShape(live));
     expect(await rows(fresh, `select id from storage.buckets order by 1`)).toEqual([{ id: "cards" }, { id: "name-reels" }]);
   });
 
   it("lists 026 in its header", () => {
-    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/025_remove_reels\.sql then 026_name_reels\.sql/);
+    expect(read("supabase", "schema.sql").split("\n").slice(0, 4).join("\n")).toMatch(/025_remove_reels\.sql, 026_name_reels\.sql then 027/);
   });
 });

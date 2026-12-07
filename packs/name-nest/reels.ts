@@ -1,8 +1,5 @@
 import type { PackReels } from "../types";
 
-/** "calm sky." -> "calm sky": the meaning as a phrase after "It means". Case is left as given. */
-const phrase = (meaning: string) => meaning.replace(/\s+/g, " ").trim().replace(/[.!\s]+$/, "");
-
 /** Name Nest reel wording (Name Reels, migration 026): the hook title, each name's line and the closing follow lines. */
 export const NAME_NEST_REELS: PackReels = {
   hookTitle: ({ gender, letter, nameTheme }) => {
@@ -11,7 +8,7 @@ export const NAME_NEST_REELS: PackReels = {
     if (theme) return `Baby ${gender} names: ${theme}`;
     return `Baby ${gender} names parents love`;
   },
-  nameLine: (name, meaning) => `${name}. It means ${phrase(meaning)}.`,
+  nameLine: (name) => `${name}.`,
   followLines: [
     "Follow Name Nest for more baby names.",
     "Follow for more baby names and parenting tips.",

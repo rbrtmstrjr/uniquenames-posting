@@ -36,12 +36,12 @@ def band_alpha(img, y0=rv.TEXT_BAND[0], y1=rv.TEXT_BAND[1]):
 
 class TimelineTest(unittest.TestCase):
     def test_starts_overlap_by_the_transition(self):
-        slides = [slide("hook", "Hook", seconds=2.0), slide(seconds=1.5), slide(seconds=1.5)]
+        slides = [slide("hook", "Hook", seconds=2.0), slide(seconds=2.6), slide(seconds=2.6)]
         segs, total = rv.timeline(slides)
         self.assertAlmostEqual(segs[0].start, 0.0)
         self.assertAlmostEqual(segs[0].end, 0.3 + 2.0 + 0.6 + 0.4)
         self.assertAlmostEqual(segs[1].start, 2.0 + 0.3 + 0.6)
-        self.assertAlmostEqual(segs[1].end, segs[1].start + 1.5 + 0.6 + 0.4)
+        self.assertAlmostEqual(segs[1].end, segs[1].start + 2.6 + 0.6 + 0.4)  # a voice longer than the hold sets the length
         self.assertAlmostEqual(segs[2].start, segs[1].end - 0.4)
 
     def test_total_has_the_music_tail(self):
@@ -49,6 +49,23 @@ class TimelineTest(unittest.TestCase):
         segs, total = rv.timeline(slides)
         self.assertAlmostEqual(total, segs[-1].end)
         self.assertAlmostEqual(segs[-1].end, segs[-1].start + 1.0 + 0.6 + 0.4 + 2.0)
+
+    def test_a_name_slide_shows_at_least_the_hold(self):
+        # a short name line (just the name): the slide stays up 3 s so the meaning can be read
+        segs, _ = rv.timeline([slide("hook", "Hook", seconds=2.0), slide(seconds=0.8), slide("closing", "Follow", seconds=0.5)])
+        self.assertAlmostEqual(segs[1].end - segs[1].start, 3.0 + 0.4)
+        # the hook and the closing slide are not held: voice + pad + transition (+ the tail on the last)
+        self.assertAlmostEqual(segs[2].end - segs[2].start, 0.5 + 0.6 + 0.4 + 2.0)
+
+    def test_many_names_share_the_budget_and_stay_under_the_cap(self):
+        for n, hold in ((15, 3.0), (24, 3.0), (30, 2.4)):
+            slides = [slide("hook", "Unique baby girl names that start with S", seconds=2.8)]
+            slides += [slide(seconds=0.9) for _ in range(n)]
+            slides += [slide("closing", "Follow for more names you will not hear everywhere.", seconds=3.0)]
+            self.assertAlmostEqual(rv.name_hold(slides), hold)
+            segs, total = rv.timeline(slides)
+            self.assertLess(total, rv.MAX_SECONDS, n)
+            self.assertAlmostEqual(segs[1].end - segs[1].start, hold + 0.4)
 
     def test_voice_at(self):
         segs, _ = rv.timeline([slide("hook", "Hook", seconds=2.0), slide(seconds=1.5)])
@@ -64,7 +81,7 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(JobError) as cm:
             rv.timeline([slide("hook", "Hook", seconds=85.1)])
         self.assertIn("85", str(cm.exception))
-        # a reel always has 8 names, so the way out is a shorter name, never fewer names
+        # the names per reel come from Settings, so the way out on one reel is a shorter name
         self.assertTrue(str(cm.exception).endswith("at most 85 seconds. Swap a long name for a shorter one."))
 
 
@@ -324,6 +341,27 @@ class EncodeWatchdogTest(unittest.TestCase):
                 rv.encode(frames(), "a.wav", os.path.join(d, "out.mp4"))
         self.assertTrue(proc.killed)
         self.assertEqual(os.listdir(d), [])
+
+
+class LazySourcesTest(unittest.TestCase):
+    def test_makes_each_source_once_and_keeps_only_the_last_few(self):
+        slides = [slide(color=(i * 10, 0, 0)) for i in range(7)]
+        made = []
+        real = rv.prepare_source
+        try:
+            rv.prepare_source = lambda photo: made.append(photo) or real(photo)
+            src = rv.LazySources(slides)
+            first = src[0]
+            self.assertIs(src[0], first)
+            self.assertEqual(len(made), 1)
+            self.assertEqual(first.size, (rv.SRC_W, rv.SRC_H))
+            for i in range(1, 7):
+                src[i]
+            self.assertEqual(list(src.made), [3, 4, 5, 6])
+            src[0]
+            self.assertEqual(len(made), 8)  # slide 0 was dropped, so it is made again
+        finally:
+            rv.prepare_source = real
 
 
 class RenderReelTest(unittest.TestCase):
