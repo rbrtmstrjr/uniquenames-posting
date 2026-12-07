@@ -5,6 +5,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 
 import imageio_ffmpeg
@@ -60,7 +61,7 @@ class SpeakTest(unittest.TestCase):
         self.assertEqual(req.get_method(), "POST")
         self.assertEqual(req.get_header("Xi-api-key"), "KEY")
         body = json.loads(req.data.decode("utf-8"))
-        self.assertEqual(body["model_id"], "eleven_multilingual_v2")
+        self.assertEqual(body["model_id"], "eleven_v4")
         self.assertEqual(body["text"], "Aria. A name with a quiet kind of power.")
         self.assertEqual(body["voice_settings"], {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0,
                                                   "use_speaker_boost": True})
@@ -71,6 +72,9 @@ class SpeakTest(unittest.TestCase):
             (402, {"detail": {"status": "payment", "message": "x"}}, "ElevenLabs: out of credits. Top up, then press Try again."),
             (401, {"detail": {"status": "invalid_api_key", "message": "x"}}, "ElevenLabs: the API key in worker.env was refused. Check ELEVENLABS_API_KEY, then restart the worker "
              "(Task Scheduler: End, then Run) and press Try again."),
+            (401, {"detail": {"status": "missing_permissions", "message": "x"}}, "ElevenLabs: the API key is missing the Text "
+             "to Speech permission. On elevenlabs.io open Developers > API Keys, edit the key, set Text to Speech to Access, "
+             "then press Try again."),
             (404, {"detail": {"status": "x", "message": "y"}}, "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."),
             (400, {"detail": {"status": "voice_not_found", "message": "y"}}, "ElevenLabs: voice not found. Check the voice ID in Settings > Reels."),
             (422, {"detail": {"status": "bad", "message": "m" * 300}}, "ElevenLabs refused the line: " + "m" * 200),
@@ -110,6 +114,8 @@ class KeyAndWavTest(unittest.TestCase):
         self.assertEqual(len(k), 16)
         self.assertNotEqual(k, rv.voice_key("v2", "Hello"))
         self.assertNotEqual(k, rv.voice_key("v1", "Hello."))
+        with mock.patch.object(rv, "MODEL", "another_model"):
+            self.assertNotEqual(k, rv.voice_key("v1", "Hello"))
 
     def test_mp3_to_wav48(self):
         with tempfile.TemporaryDirectory() as d:

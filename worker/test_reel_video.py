@@ -29,7 +29,7 @@ def sources_for(slides):
     return [rv.prepare_source(s.photo) for s in slides]
 
 
-def band_alpha(img, y0=0.35, y1=0.65):
+def band_alpha(img, y0=rv.TEXT_BAND[0], y1=rv.TEXT_BAND[1]):
     a = np.asarray(img.getchannel("A"))
     return int(a[int(rv.H * y0):int(rv.H * y1)].sum())
 
@@ -78,12 +78,17 @@ class TextLayerTest(unittest.TestCase):
         ys, xs = np.nonzero(a > 8)
         self.assertGreater(len(xs), 0)
         self.assertLess(xs.max(), 0.88 * rv.W)
-        self.assertGreaterEqual(ys.min(), 0.35 * rv.H)
-        self.assertLessEqual(ys.max(), 0.75 * rv.H)
-        # the name and meaning (everything but the handle row) end by 65%
-        body = a[:int(0.655 * rv.H)]
-        self.assertEqual(int(a[int(0.655 * rv.H):int(0.665 * rv.H)].max()), 0)  # a gap before the handle row
-        self.assertGreater(int(body.sum()), 0)
+        self.assertGreaterEqual(ys.min(), 0.14 * rv.H)   # under the platform's top bar (12%)
+        self.assertLessEqual(ys.max(), 0.40 * rv.H)      # the handle included: the lower part stays clear for the child
+        # the name and meaning sit in 14-33%, and the handle row starts under them
+        base, title, meaning = rv.text_layers(s, STYLE, "@uniquenames")
+        tm = np.asarray(Image.alpha_composite(title.full(), meaning.full()).getchannel("A"))
+        tys = np.nonzero(tm > 8)[0]
+        self.assertGreaterEqual(tys.min(), 0.14 * rv.H)
+        self.assertLessEqual(tys.max(), 0.33 * rv.H)
+        hys = np.nonzero(np.asarray(base.full().getchannel("A")) > 8)[0]
+        self.assertGreater(hys.min(), tys.max())
+        self.assertEqual(int(a[int(0.45 * rv.H):].max()), 0)  # nothing on the lower half
 
     def test_hook_and_closing_have_text_in_the_band(self):
         for kind, title in (("hook", "Unique baby girl names that start with S"), ("closing", "Follow for more baby names.")):
@@ -123,9 +128,12 @@ class FrameAtTest(unittest.TestCase):
         srcs = sources_for(slides)
         at = segs[0].voice_at
 
+        title = layers[0][1]   # the title's own rows (the handle row under it is always shown)
+        y0, y1 = title.xy[1], title.xy[1] + title.rgb.size[1]
+
         def lum(t):
             f = rv.frame_at(t, segs, slides, layers, srcs)
-            return np.asarray(f.crop((0, int(.35 * rv.H), int(.88 * rv.W), int(.65 * rv.H)))).astype(int).max()
+            return np.asarray(f.crop((0, y0, int(.88 * rv.W), y1))).astype(int).max()
         self.assertLess(lum(at - 0.01), 40)     # only the dark photo
         self.assertGreater(lum(at + 0.5), 200)  # white text
 

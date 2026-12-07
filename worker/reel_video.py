@@ -5,8 +5,9 @@
 #   frame_at      one RGB frame at time t (the zoomed photo + text, or two slides mid-transition)
 #   render_reel   timeline + layers + frames -> MP4 (H.264 yuv420p, AAC 192k, +faststart), returns the seconds
 # Every frame is cut from a 2160x3840 copy of its photo with a float (sub-pixel) box, so slow zooms glide.
-# Text stays out of the platform's overlay zones: nothing in the top 12%, bottom 25% or right 12%; the name and
-# the meaning sit between 35% and 65% of the height, the small @handle just under that band (above 75%).
+# Text stays out of the platform's overlay zones: nothing in the top 12%, bottom 25% or right 12%. The name and
+# the meaning sit near the top, between 14% and 33% of the height, with the small @handle just under them, so the
+# child (asked for in the lower half of the photo, see TALL) stays clear of the text.
 import concurrent.futures
 import os
 import queue
@@ -26,7 +27,7 @@ from reel_voice import ffmpeg_exe
 
 W, H, FPS = 1080, 1920, 30
 SAFE = {"top": 0.12, "bottom": 0.25, "right": 0.12}
-TEXT_BAND = (0.35, 0.65)
+TEXT_BAND = (0.14, 0.33)
 PAD_AFTER = 0.6
 HOOK_LEAD = 0.3
 TRANSITION = 0.4
@@ -39,7 +40,7 @@ ZOOM_THROUGH = 0.15                 # the outgoing slide grows to 1.15 while it 
 RISE_PX, RISE_S = 40, 0.35          # the name rises 40 px and fades in over 0.35 s ...
 MEANING_DELAY = 0.3                 # ... and the meaning fades in this much later
 TEXT_X = (0.07, 0.87)               # text columns (left, right edge) as fractions of the width: clear of the right 12%
-HANDLE_TOP = 0.68                   # the handle row's top, as a fraction of the height
+HANDLE_GAP = 0.03                   # the handle row starts this far (fraction of the height) under the text block
 SHADOW = (0, 0, 0, 120)             # the cards' soft shadow
 THREADS = max(1, min(6, (os.cpu_count() or 2) - 2))
 LOOKAHEAD = 8
@@ -202,7 +203,8 @@ def text_layers(slide, style, handle):
         p["xy"] = (p["xy"][0], p["xy"][1] + dy)
     mk = fonts.load_safe(style.mark_font, LAYOUT["bodyWeight"], max(1, int(style.mark_size * W / LAYOUT["baseWidth"])))
     hb = mk.getbbox(handle)
-    base = _draw([{"text": handle, "font": mk, "xy": (cx - (hb[0] + hb[2]) / 2, HANDLE_TOP * H - hb[1]), "alpha": 200}])
+    handle_top = _bottom(both) + HANDLE_GAP * H
+    base = _draw([{"text": handle, "font": mk, "xy": (cx - (hb[0] + hb[2]) / 2, handle_top - hb[1]), "alpha": 200}])
     return (Placed(base), Placed(_draw(tparts)), Placed(_draw(mparts)) if mparts else None)
 
 
@@ -405,7 +407,10 @@ def _frames(total, segs, slides, layers, sources, log):
         ex.shutdown(wait=True, cancel_futures=True)
 
 
-SQUARE, TALL = "Composition: square frame", "Composition: tall vertical 9:16 frame"
+SQUARE = "Composition: square frame"
+# The same words as VERTICAL in lib/name-reels/plan.ts: the child low in the frame, the text area on top kept clear.
+TALL = ("Composition: tall vertical 9:16 frame, the subject in the lower half of the frame, "
+        "the top third of the frame is empty backdrop")
 
 
 def tall_prompt(prompt):

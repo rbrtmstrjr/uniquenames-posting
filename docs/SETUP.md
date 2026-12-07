@@ -251,10 +251,10 @@ Name Reels are 9:16 slideshow reels of baby names. Your PC makes them: ElevenLab
 A reel never changes a name's status, so posts ignore reels. Reels only take the PC when no card is waiting, so posts are never delayed.
 Do these in order:
 1. Push to GitHub so Vercel redeploys the website.
-2. ElevenLabs: get a paid plan (Starter or above). Make an API key. In `worker/worker.env` add the line `ELEVENLABS_API_KEY=` and paste your key after it. The key lives only on your PC, never in the website.
+2. ElevenLabs: get a paid plan (Starter or above). Make an API key (Developers > API Keys). Its permissions: **Text to Speech: Access** (needed); **Voices: Read**, **Models: Read** and **User: Read** are optional, for checks; everything else **No Access**. In `worker/worker.env` add the line `ELEVENLABS_API_KEY=` and paste your key after it. The key lives only on your PC, never in the website.
 3. **Stop** the worker: Task Scheduler, **End** "Unique Names card worker".
 4. Supabase **SQL Editor**: paste and run `supabase/migrations/026_name_reels.sql`. It needs `025` first and says so if you skipped it.
-5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.0.
+5. Start the worker again: Task Scheduler, **Run** "Unique Names card worker". `worker/worker.log` must say 2.12.1 (2.12.1: Eleven v4 voice).
 6. ComfyUI: these four ACE-Step 1.5 files must be in its models folder (the music step names the missing one): `acestep_v1.5_turbo.safetensors`, `qwen_0.6b_ace15.safetensors`, `qwen_1.7b_ace15.safetensors` and `ace_1.5_vae.safetensors`.
 7. **Settings** > **Reels**: paste your ElevenLabs voice ID, press **Save**, then **Play sample**. If it says your PC couldn't make a sample, fix what it says, then press **Try again** there.
 8. **Reels** > **New reel**.
