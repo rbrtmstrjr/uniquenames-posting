@@ -7,7 +7,9 @@ export const REEL_NAMES = 8;
 /** Slides in one reel: the hook, the names and the closing slide. */
 export const REEL_SLIDES = REEL_NAMES + 2;
 /** What the worker asks the photo model for instead of the square frame of a card. */
-export const VERTICAL = "Composition: tall vertical 9:16 frame, the subject in the middle third of the frame";
+// The same words as TALL in worker/reel_video.py: the text sits near the top of a reel, so the child goes low.
+export const VERTICAL =
+  "Composition: tall vertical 9:16 frame, the subject in the lower half of the frame, the top third of the frame is empty backdrop";
 const SQUARE = "Composition: square frame";
 
 export type ReelSlideKind = "hook" | "name" | "closing";

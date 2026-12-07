@@ -36,7 +36,9 @@ are chosen so that re-running 025 can never touch it (see Database).
      such as "Follow for more baby names". The voice reads it.
 - **Timing:** each slide lasts as long as its voice line plus 0.6 s. The hook has 0.3 s of music first.
 - **Safe zone:** the text stays inside the area Facebook leaves clear: not in the top 12%, the bottom 25% or the
-  right 12%. The name and meaning sit between 35% and 65% of the height.
+  right 12%. The name and meaning sit near the top, between 14% and 33% of the height, with the @handle just
+  under them, and the photos ask for the child in the lower half (owner, 2026-12-07: the text must not cover the
+  child).
 - **Effects:**
   - Every photo slowly zooms in or out, alternating, smooth to the sub-pixel (the method the old reels measured
     against ffmpeg zoompan).
